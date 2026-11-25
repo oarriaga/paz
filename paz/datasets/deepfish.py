@@ -7,12 +7,6 @@ import paz
 
 
 def download(overwrite=False):
-    try:
-        import gdown
-    except ImportError as error:
-        print(f"Import Error: {error}")
-        raise ImportError("Please install gdown: pip install gdown")
-
     GDRIVE_ID = "10Pr4lLeSGTfkjA40ReGSC8H3a9onfMZ0"
     root = os.path.expanduser("~/.keras/paz/datasets/")
     zip_filepath = os.path.join(root, "Deepfish.zip")
@@ -22,6 +16,7 @@ def download(overwrite=False):
         print(f"Dataset already found at: {extracted_path}")
         return extracted_path
 
+    gdown = import_gdown()
     print(f"Creating directory: {root}")
     os.makedirs(root, exist_ok=True)
     gdown.download(id=GDRIVE_ID, output=zip_filepath, quiet=False)
@@ -30,6 +25,15 @@ def download(overwrite=False):
         print(f"Removing temporary file: {zip_filepath}")
         os.remove(zip_filepath)
     return extracted_path
+
+
+def import_gdown():
+    try:
+        import gdown
+    except ImportError as error:
+        print(f"Import Error: {error}")
+        raise ImportError("Please install gdown: pip install gdown")
+    return gdown
 
 
 def load(split="train"):

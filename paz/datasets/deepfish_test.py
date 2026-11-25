@@ -1,4 +1,5 @@
 import os
+import sys
 
 import numpy as np
 import pytest
@@ -312,3 +313,28 @@ def test_load_random_split_keeps_duplicate_stems(tmp_path, monkeypatch):
     assert normalize(image_paths) == expected_paths
     expected = [[build_row(0)], [build_row(2)], [build_row(3)]]
     assert_all_detections(detections, expected)
+
+
+def hide_gdown(monkeypatch, home):
+    monkeypatch.setitem(sys.modules, "gdown", None)
+    monkeypatch.setenv("HOME", home)
+    monkeypatch.setenv("USERPROFILE", home)
+
+
+def test_download_skips_gdown_when_data_exists(tmp_path, monkeypatch):
+    hide_gdown(monkeypatch, str(tmp_path))
+    root = os.path.join(str(tmp_path), ".keras", "paz", "datasets")
+    extracted_path = os.path.join(root, "Deepfish")
+    write_indexed_images(extracted_path, ["video_0/train"], ["a"])
+    assert os.path.normpath(deepfish.download()) == extracted_path
+    image_paths, detections = deepfish.load("train")
+    expected_path = build_path(extracted_path, "video_0/train", "a")
+    assert normalize(image_paths) == [expected_path]
+    assert_all_detections(detections, [[build_row(0)]])
+
+
+def test_download_requires_gdown_when_data_missing(tmp_path, monkeypatch):
+    hide_gdown(monkeypatch, str(tmp_path))
+    with pytest.raises(ImportError, match="pip install gdown"):
+        deepfish.download()
+    assert not os.path.exists(os.path.join(str(tmp_path), ".keras"))
