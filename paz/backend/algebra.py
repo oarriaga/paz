@@ -1,7 +1,7 @@
 import jax
 import jax.numpy as jp
 
-# Geometry must not lose precision to TF32 or oneDNN matmul kernels.
+# Fused GPU matmuls default to TF32, whose rounding depends on tile shape.
 HIGHEST = jax.lax.Precision.HIGHEST
 
 
