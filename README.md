@@ -7,7 +7,19 @@ PAZ is a perception library written in JAX on Keras 3: differentiable rendering,
 [![Documentation](https://img.shields.io/badge/docs-oarriaga.github.io%2Fpaz-blue.svg)](https://oarriaga.github.io/paz)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-<!-- hero image: scripts/readme/hero.py -->
+<p align="center">
+  <img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/hero.png" alt="Shapes rendered with paz.graphics" width="100%">
+</p>
+
+<p align="center">
+  <a href="examples/differentiable_shape_rendering"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/tile_rendering.png" alt="Differentiable rendering" width="19%"></a>
+  <a href="examples/probabilistic_programming"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/tile_inference.png" alt="Probabilistic programming" width="19%"></a>
+  <a href="examples/rf_detr"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/tile_vision.png" alt="Computer vision" width="19%"></a>
+  <a href="examples/depth_anything3"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/tile_foundation.png" alt="Foundation models" width="19%"></a>
+  <a href="examples/sonic"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/tile_robotics.png" alt="Robotics and control" width="19%"></a>
+</p>
+
+<p align="center"><sub>Images made with paz by <a href="scripts/readme">scripts/readme</a>. Photo in the computer vision and foundation model tiles: <a href="https://www.flickr.com/photos/utahdarkhorse/3470619108">TexasDarkHorse</a> (COCO val2017 image 527427), <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>.</sub></p>
 
 ## Areas
 
