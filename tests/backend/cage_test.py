@@ -2,6 +2,7 @@ import jax
 import jax.numpy as jp
 import numpy as np
 import paz
+import pytest
 import trimesh
 
 
@@ -82,13 +83,25 @@ def test_control_mesh_recovers_points_on_cage_triangles():
     assert error < 1e-6
 
 
-def test_jit_compute_mesh_weights_matches_unjitted():
+@pytest.fixture
+def double_precision():
+    previous = jax.config.read("jax_enable_x64")
+    jax.config.update("jax_enable_x64", True)
+    yield
+    jax.config.update("jax_enable_x64", previous)
+
+
+# In float32 the points closest to the cage lose the small weights to
+# rounding, and jit reorders that rounding, so the match is run in float64.
+def test_jit_compute_mesh_weights_matches_unjitted(double_precision):
     cage_vertices, cage_faces = build_torus_cage(1.0)
-    points = build_torus_points(1.0)
+    cage_vertices = cage_vertices.astype(jp.float64)
+    points = build_torus_points(1.0).astype(jp.float64)
     args = (points, cage_vertices, cage_faces)
     weights = normalize(paz.cage.compute_mesh_weights(*args))
     jitted_weights = normalize(jax.jit(paz.cage.compute_mesh_weights)(*args))
-    assert jp.allclose(weights, jitted_weights, atol=1e-5)
+    assert weights.dtype == jp.float64
+    assert jp.allclose(weights, jitted_weights, rtol=0.0, atol=1e-10)
 
 
 def normalize(weights):

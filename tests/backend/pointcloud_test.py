@@ -58,11 +58,12 @@ def test_bound_keeps_near_points():
     assert filtered.shape[0] == 2
 
 
-def test_merge_two_pointclouds():
+def test_merge_stacks_pointclouds_in_order():
     pointcloud_a = jp.array([[0.0, 0.0, 0.0]])
-    pointcloud_b = jp.array([[1.0, 0.0, 0.0]])
+    pointcloud_b = jp.array([[1.0, 0.0, 0.0], [2.0, 0.0, 0.0]])
     merged = merge([pointcloud_a, pointcloud_b])
-    assert merged.shape == (2, 3)
+    expected = jp.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]])
+    assert jp.array_equal(merged, expected)
 
 
 def test_transform_identity():
@@ -168,11 +169,13 @@ def test_to_depth_ignores_points_behind_camera_and_outside_image():
     assert jp.allclose(depth, jp.zeros((3, 3)))
 
 
-def test_sample_returns_requested_count():
+def test_sample_draws_distinct_points_of_the_pointcloud():
     key = jax.random.PRNGKey(0)
-    pointcloud = jp.arange(12.0).reshape(4, 3)
-    sampled = sample(key, pointcloud, num_points=2)
-    assert sampled.shape[0] == 2
+    pointcloud = jp.arange(30.0).reshape(10, 3)
+    sampled = sample(key, pointcloud, num_points=6)
+    point_args = (sampled[:, 0] / 3.0).astype(int)
+    assert jp.array_equal(sampled, pointcloud[point_args])
+    assert len(jp.unique(point_args)) == 6
 
 
 def test_sample_deterministic_for_same_key():
@@ -209,16 +212,21 @@ def test_compute_bounding_box_negative():
     assert bounds == (-1.0, -2.0, -3.0, 1.0, 2.0, 3.0)
 
 
-def test_remove_outliers_returns_empty_for_outliers():
-    pointcloud = jp.array([[0.0, 0.0, 0.0], [100.0, 0.0, 0.0]])
-    filtered = remove_outliers(pointcloud)
-    assert filtered.shape[0] == 0
+def test_remove_outliers_drops_a_far_point():
+    key = jax.random.PRNGKey(0)
+    inliers = jax.random.uniform(key, (200, 3), minval=-1.0, maxval=1.0)
+    pointcloud = jp.concatenate([inliers, jp.array([[50.0, 0.0, 0.0]])])
+    assert jp.array_equal(remove_outliers(pointcloud), inliers)
 
 
-def test_remove_outliers_returns_empty_for_small_stdv():
-    pointcloud = jp.array([[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]])
-    filtered = remove_outliers(pointcloud, num_stdvs=0.1)
-    assert filtered.shape[0] == 0
+@pytest.mark.xfail(strict=True, reason=(
+    "remove_outliers drops every point when one axis has zero spread, "
+    "as in a planar pointcloud"))
+def test_remove_outliers_keeps_a_planar_pointcloud():
+    key = jax.random.PRNGKey(0)
+    x_y = jax.random.uniform(key, (200, 2), minval=-1.0, maxval=1.0)
+    pointcloud = jp.concatenate([x_y, jp.zeros((200, 1))], axis=1)
+    assert jp.array_equal(remove_outliers(pointcloud), pointcloud)
 
 
 def test_compute_bounding_volume_cube():

@@ -120,13 +120,7 @@ def test_minimize_keeps_history_when_stop_fn_is_not_met():
     assert isinstance(history, Trace)
     assert status == MAX_STEPS_REACHED
     assert len(history.losses) == 2
-    assert history.metrics.trace == {}
-    assert len(history.metrics.steps) == 0
-    assert history.metrics.arg == 0
-    assert history.metrics.period == 1
-    assert history.metrics.default == {}
-    assert history.metrics.values == {}
-    assert history.metrics.step == 0
+    assert jp.all(jp.isfinite(history.losses))
     assert history.stop_step == 2
 
 

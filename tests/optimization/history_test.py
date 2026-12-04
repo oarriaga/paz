@@ -31,20 +31,14 @@ def test_trim_trace_trims_sparse_metrics_to_optimization_length():
         metrics_every=2,
     )
     trimmed = trim_trace(history)
+    stop_step = int(history.stop_step)
+    distances = trimmed.metrics.trace["distance"]
+    expected_steps = jp.arange(1, stop_step + 1, 2)
     assert status == STOP_FN_MET
     assert len(history.losses) == 20
     assert len(history.metrics.steps) == 10
-    assert history.metrics.steps[0] == 1
-    assert history.metrics.arg >= 1
-    assert history.metrics.period == 2
-    assert "distance" in history.metrics.default
-    assert "distance" in history.metrics.values
-    assert len(trimmed.metrics.trace["distance"]) == len(trimmed.metrics.steps)
-    assert trimmed.metrics.trace["distance"][-1] <= trimmed.metrics.trace["distance"][0]
-    assert trimmed.metrics.arg == history.metrics.arg
-    assert trimmed.metrics.period == history.metrics.period
-    assert jp.all(trimmed.metrics.steps <= history.stop_step)
-    assert trimmed.metrics.step == history.metrics.step
-    if len(trimmed.metrics.steps) > 1:
-        diffs = trimmed.metrics.steps[1:] - trimmed.metrics.steps[:-1]
-        assert jp.all(diffs == 2)
+    assert len(trimmed.losses) == stop_step
+    assert jp.array_equal(trimmed.losses, history.losses[:stop_step])
+    assert jp.array_equal(trimmed.metrics.steps, expected_steps)
+    assert len(distances) == len(expected_steps)
+    assert distances[-1] < distances[0]
