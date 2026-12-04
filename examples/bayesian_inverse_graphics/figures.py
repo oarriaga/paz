@@ -4,6 +4,7 @@ from pathlib import Path
 import jax.numpy as jp
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.colors import LinearSegmentedColormap
 from scipy import ndimage, stats
 
 import paz
@@ -74,37 +75,56 @@ def write_feature_figures(directory, images, maps, selected, errors):
 
 
 def plot_feature_maps(images, maps, selected):
-    num_columns = len(maps) + 1
+    """Draws the three features the likelihood compares by default."""
+    num_columns = 4
     H, W = images.shape[1:3]
-    size = (6.5, 3 * (6.5 / num_columns) * (H / W) + 0.3)
+    size = (6.0, 3 * (6.0 / num_columns) * (H / W) + 0.6)
     grid = dict(figsize=size, layout="constrained")
     figure, axes = plt.subplots(3, num_columns, **grid)
-    figure.get_layout_engine().set(w_pad=0.01, h_pad=0.01, wspace=0, hspace=0)
-    draw_image_column(axes[:, 0], images)
+    figure.get_layout_engine().set(w_pad=0.03, h_pad=0.02, wspace=0, hspace=0)
+    draw_image_column(figure, axes[:, 0], images)
     for column, feature_maps, feature in zip(axes.T[1:], maps, selected):
-        draw_feature_column(column, feature_maps)
-        column[0].set_title(build_feature_label(*feature), fontsize=8)
+        draw_feature_column(figure, column, feature_maps)
+        column[0].set_title(build_feature_label(*feature), fontsize=9)
     for axis, label in zip(axes[:, 0], ["observation", "render", "difference"]):
-        axis.set_ylabel(label, fontsize=7)
+        axis.set_ylabel(label, fontsize=8)
     return figure
 
 
-def draw_image_column(axes, images):
+def draw_image_column(figure, axes, images):
     difference = np.abs(images[0] - images[1]).mean(axis=-1)
     axes[0].imshow(images[0])
     axes[1].imshow(images[1])
-    axes[2].imshow(difference, cmap="viridis", vmin=0.0, vmax=1.0)
-    axes[0].set_title("image", fontsize=8)
+    scale = dict(cmap="viridis", vmin=0.0, vmax=1.0)
+    mappable = axes[2].imshow(difference, **scale)
+    axes[0].set_title("image", fontsize=9)
+    draw_colorbar(figure, mappable, axes, [0.0, 1.0])
     hide_frames(axes)
 
 
-def draw_feature_column(axes, feature_maps):
-    # One colour scale per feature keeps the three rows comparable.
-    scale = dict(cmap="viridis", vmin=0.0, vmax=feature_maps.max())
-    difference = np.abs(feature_maps[0] - feature_maps[1])
+def draw_feature_column(figure, axes, feature_maps):
+    # One signed colour scale per feature keeps the three rows comparable.
+    limit = np.abs(feature_maps).max()
+    scale = dict(cmap=build_signed_colormap(), vmin=-limit, vmax=limit)
+    difference = feature_maps[0] - feature_maps[1]
     for axis, feature_map in zip(axes, [*feature_maps, difference]):
-        axis.imshow(feature_map, **scale)
+        mappable = axis.imshow(feature_map, **scale)
+    draw_colorbar(figure, mappable, axes, [-limit, 0.0, limit])
     hide_frames(axes)
+
+
+def build_signed_colormap():
+    colors = ["#440154", "#3b528b", "white", DANDELION, "#b35806"]
+    return LinearSegmentedColormap.from_list("signed", colors)
+
+
+def draw_colorbar(figure, mappable, axes, ticks):
+    bar = dict(orientation="horizontal", fraction=0.05, pad=0.02, aspect=24)
+    bar["shrink"] = 0.8
+    colorbar = figure.colorbar(mappable, ax=axes, ticks=ticks, **bar)
+    colorbar.ax.set_xticklabels([f"${tick:.0f}$" for tick in ticks])
+    colorbar.ax.tick_params(length=2, labelsize=7)
+    colorbar.outline.set_linewidth(0.4)
 
 
 def hide_frames(axes):
@@ -401,7 +421,8 @@ def draw_channels(figure, cell, samples, true_values, names, label):
     for values, true_value, name, color in channels:
         draw_density(axis, values, color, name)
         draw_true_value(axis, true_value, color)
-    draw_true_value(axis, np.nan, "w").set_label("true")
+    if np.isfinite(true_values).any():
+        draw_true_value(axis, np.nan, "w").set_label("true")
     finish_density_axis(axis, label)
 
 

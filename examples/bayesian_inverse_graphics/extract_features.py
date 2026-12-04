@@ -59,8 +59,22 @@ def build_feature_backbone(model_name, weights):
 
 
 def build_feature_model(model, layer_name):
-    output = model.get_layer(layer_name).output
+    layer = model.get_layer(layer_name)
+    if isinstance(layer, keras.layers.Conv2D):
+        output = apply_without_activation(layer)
+    else:
+        output = layer.output
     return keras.Model(inputs=model.input, outputs=output)
+
+
+def apply_without_activation(layer):
+    # Features are compared before the ReLU, where they keep their sign.
+    config = {**layer.get_config(), "activation": "linear"}
+    config["name"] = f"{layer.name}_linear"
+    linear = keras.layers.Conv2D.from_config(config)
+    output = linear(layer.input)
+    linear.set_weights(layer.get_weights())
+    return output
 
 
 def extract_image_features(image, model, preprocess):

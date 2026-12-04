@@ -55,8 +55,22 @@ def build_feature_backbone(model_name, weights):
 
 
 def build_feature_model(model, layer_name):
-    output = model.get_layer(layer_name).output
+    layer = model.get_layer(layer_name)
+    if isinstance(layer, keras.layers.Conv2D):
+        output = apply_without_activation(layer)
+    else:
+        output = layer.output
     return keras.Model(inputs=model.input, outputs=output)
+
+
+def apply_without_activation(layer):
+    # Features are compared before the ReLU, where they keep their sign.
+    config = {**layer.get_config(), "activation": "linear"}
+    config["name"] = f"{layer.name}_linear"
+    linear = keras.layers.Conv2D.from_config(config)
+    output = linear(layer.input)
+    linear.set_weights(layer.get_weights())
+    return output
 
 
 def build_branches(invariances, num_branches):
@@ -294,7 +308,7 @@ parser.add_argument("--concept", default=0, type=int)
 parser.add_argument("--shot_arg", default=0, type=int)
 parser.add_argument("--tune_steps", default=500, type=int)
 parser.add_argument("--tune_episodes", default=5, type=int)
-parser.add_argument("--image_noise", default=1.0, type=float)
+parser.add_argument("--image_noise", default=None, type=float)
 parser.add_argument("--neuro_weight", default=0.05, type=float)
 parser.add_argument("--num_branches", default=3, type=int)
 parser.add_argument("--num_chains", default=20, type=int)
@@ -304,6 +318,9 @@ parser.add_argument("--sigma", default=0.05, type=float)
 parser.add_argument("--tune", default=True, type=bool)
 parser.add_argument("--progress", default=True, type=bool)
 args = parser.parse_args()
+if args.image_noise is None:
+    # Dark scenes have little contrast and need a tighter pixel noise.
+    args.image_noise = 0.35 if args.dataset_name == "dark" else 1.0
 
 jax.config.update("jax_platform_name", args.device)
 keras.utils.set_random_seed(args.seed)

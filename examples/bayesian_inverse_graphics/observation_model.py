@@ -225,9 +225,18 @@ def parse_true_values(label):
     return {
         "shift": dataset.parse_shift(label),
         "theta": dataset.parse_theta(label),
-        "scale": dataset.parse_scale(label),
-        "color": dataset.parse_color(label),
+        "scale": parse_known(dataset.parse_scale, label, "scale"),
+        "color": parse_known(dataset.parse_color, label, "RGB"),
     }
+
+
+def parse_known(parse, label, key):
+    # Labels of scanned objects carry no scale or colour.
+    if key in label:
+        value = parse(label)
+    else:
+        value = jp.full(3, jp.nan)
+    return value
 
 
 def sample_priors(key, priors, num_samples):
