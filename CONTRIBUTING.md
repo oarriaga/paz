@@ -20,11 +20,12 @@ the default wheel from PyPI is CPU-only.
 
 ## Running tests
 
-Tests live beside the module they cover as `*_test.py`, plus a `tests/` tree.
+Tests live in `tests/`, which mirrors `paz/`: the tests of
+`paz/graphics/renderer.py` are in `tests/graphics/renderer_test.py`.
 
 ```bash
-pytest paz/graphics/renderer_test.py   # nearest target first
-pytest paz/ tests/                     # full suite
+pytest tests/graphics/renderer_test.py   # nearest target first
+pytest tests/                            # full suite
 ```
 
 Tests that download weights are opt-in: they are skipped unless their

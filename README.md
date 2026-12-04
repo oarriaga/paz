@@ -233,8 +233,10 @@ Full documentation is at [https://oarriaga.github.io/paz](https://oarriaga.githu
 
 ## Tests
 
+Tests live in `tests/`, which mirrors `paz/` (the tests of `paz/backend/boxes.py` are in `tests/backend/boxes_test.py`).
+
 ```bash
-pytest paz/ tests/
+pytest tests/
 ```
 
 Tests that download pretrained weights are opt-in: they are skipped unless their environment variable is set, for example `GEMMA4_WEIGHTS_TEST=1`.
