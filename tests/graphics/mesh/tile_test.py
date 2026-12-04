@@ -1,4 +1,7 @@
+from functools import partial
+
 import pytest
+import jax
 import jax.numpy as jp
 
 import paz
@@ -39,6 +42,19 @@ def test_build_tile_rays_match_full_image_block():
     origins, tile_directions = build_tile_rays(*args)
     block = directions.reshape(H, W, 3)[24:48, 48:64].reshape(-1, 3)
     assert origins.shape == (24 * 16, 3)
+    assert jp.allclose(tile_directions, block, atol=1e-6)
+
+
+def test_jitted_tile_rays_match_full_image_block_for_a_rotated_camera():
+    H, W = 24, 24
+    intrinsics = paz.graphics.camera.compute_intrinsics(jp.pi / 4, H, W)
+    origin, up = jp.array([0.0, 0.7, -2.5]), jp.array([0.0, 1.0, 0.0])
+    pose = paz.SE3.view_transform(origin, jp.zeros(3), up)
+    build_rays = jax.jit(paz.graphics.camera.build_rays, static_argnums=0)
+    directions = build_rays((H, W), intrinsics, pose)[1]
+    build_tile = jax.jit(partial(build_tile_rays, H, W, 2, 4))
+    tile_directions = build_tile(intrinsics, pose, jp.array([0, 0]))[1]
+    block = directions.reshape(H, W, 3)[:12, :6].reshape(-1, 3)
     assert jp.allclose(tile_directions, block, atol=1e-6)
 
 

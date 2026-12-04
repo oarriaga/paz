@@ -19,9 +19,6 @@ from paz.graphics.mesh import (
 # silhouette pixel of the sphere mesh flips between hit and miss.
 STALE = "multi-mesh goldens do not match on CPU or GPU"
 xfail_stale_golden = pytest.mark.xfail(strict=True, reason=STALE)
-IS_GPU = jax.default_backend() != "cpu"
-TILING = "tiling flips a silhouette pixel on GPU"
-xfail_tiling_on_gpu = pytest.mark.xfail(IS_GPU, strict=True, reason=TILING)
 
 
 def build_intrinsics(y_FOV, image_shape):
@@ -182,7 +179,6 @@ def test_multi_mesh_render_matches_snapshot():
     assert_snapshot(depth, "mesh_multi_depth.npy", 3e-3)
 
 
-@xfail_tiling_on_gpu
 def test_multi_mesh_render_is_tile_invariant():
     expected_image, expected_depth = render_multi_mesh()
     actual_image, actual_depth = render_multi_mesh((24, 24), (2, 4), 13)

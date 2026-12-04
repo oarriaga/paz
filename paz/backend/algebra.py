@@ -1,4 +1,8 @@
+import jax
 import jax.numpy as jp
+
+# Geometry must not lose precision to TF32 or oneDNN matmul kernels.
+HIGHEST = jax.lax.Precision.HIGHEST
 
 
 def add_one(point):
@@ -23,7 +27,7 @@ def transform_vectors(affine_matrix, vectors):
         Transformed vectors (num_rays, 3)
     """
     vectors = add_zeros(vectors)
-    vectors = jp.matmul(affine_matrix, vectors.T).T
+    vectors = jp.matmul(affine_matrix, vectors.T, precision=HIGHEST).T
     vectors = vectors[:, :3]
     return vectors
 
@@ -31,7 +35,7 @@ def transform_vectors(affine_matrix, vectors):
 def transform_points(affine_transform, points):
     dimension = points.shape[-1]
     points = add_ones(points)
-    points = jp.matmul(affine_transform, points.T).T
+    points = jp.matmul(affine_transform, points.T, precision=HIGHEST).T
     return points[:, :dimension]
 
 
