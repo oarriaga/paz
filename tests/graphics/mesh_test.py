@@ -514,12 +514,37 @@ def render_mesh_depth(scene, mask):
     return paz.graphics.render(*args, (1, 1), 1024)[1]
 
 
-@pytest.mark.xfail(strict=True, reason="a masked mesh still occludes meshes")
 def test_masked_mesh_does_not_occlude_visible_mesh():
-    # build_triangle_hit picks the closest triangle over all meshes and
-    # only then applies the node mask, leaving holes in the visible mesh.
     cube, sphere = build_cube_mesh(), build_sphere_mesh()
     scene = paz.graphics.Scene([cube, sphere])
     depth = render_mesh_depth(scene, jp.array([True, False]))
     expected = render_mesh_depth(paz.graphics.Scene([cube]), None)
     assert compute_max_abs_difference(depth, expected) <= 1e-4
+
+
+def build_masked_slab():
+    vertices, faces, edges = build_cube(1.0)
+    colors = build_vertex_colors(vertices, [0.2, 0.8, 0.2])
+    material = Material(jp.zeros(3), 0.1, 0.9, 0.1, 100)
+    pose = SE3.scaling(jp.array([3.0, 0.05, 3.0]))
+    return Mesh(vertices, colors, pose, material, faces, edges)
+
+
+def render_shadowed_mesh_scene(meshes, mask):
+    camera_pose = SE3.view_transform(
+        jp.array([0.0, 2.4, -5.0]), jp.zeros(3), jp.array([0.0, 1.0, 0.0])
+    )
+    lights = [PointLight(jp.ones(3), jp.array([0.0, 6.0, -1.5]))]
+    intrinsics = build_intrinsics(jp.pi / 3.0, (32, 32))
+    scene = paz.graphics.Scene(meshes)
+    args = (32, 32), intrinsics, camera_pose, scene, mask, lights
+    return paz.graphics.render(*args, (1, 1), 1024, True)[0]
+
+
+def test_masked_mesh_does_not_hide_shadow_casters():
+    blocker, slab = build_mesh_only_shadow_scene().nodes
+    meshes = [blocker, slab, build_masked_slab()]
+    mask = jp.array([True, True, False])
+    image = render_shadowed_mesh_scene(meshes, mask)
+    expected = render_shadowed_mesh_scene([blocker, slab], None)
+    assert compute_max_abs_difference(image, expected) <= 1e-4

@@ -6,6 +6,7 @@ from .intersect import (
     intersect_triangles,
     intersect_canonical_mesh,
     intersect_chunked,
+    intersect_masked,
 )
 from .geometry import (
     build_edges,

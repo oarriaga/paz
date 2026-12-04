@@ -72,8 +72,10 @@ def _chunk_intersect(vertices, chunk_faces, rays):
 
 
 def _chunk_step(carry, xs, vertices, rays):
-    chunk_faces, offset = xs
+    chunk_faces, chunk_mask, offset = xs
     hit_mask, depth, u, v = _chunk_intersect(vertices, chunk_faces, rays)
+    hit_mask = jp.logical_and(hit_mask, jp.expand_dims(chunk_mask, 1))
+    depth = jp.where(hit_mask, depth, FARAWAY)
     closest = _select_closest(hit_mask, depth, u, v)
     return _update_best(carry, closest, offset), None
 
@@ -88,23 +90,31 @@ def _init_carry(num_rays):
 
 
 def intersect_chunked(vertices, faces, rays, face_chunk_size=1024):
+    face_mask = jp.ones(faces.shape[0], dtype=bool)
+    args = vertices, faces, face_mask, rays, face_chunk_size
+    return intersect_masked(*args)
+
+
+def intersect_masked(vertices, faces, face_mask, rays, face_chunk_size):
     num_faces = faces.shape[0]
     padded = _pad_to_chunks(faces, face_chunk_size)
+    padded_mask = _pad_to_chunks(face_mask, face_chunk_size)
     num_chunks = padded.shape[0] // face_chunk_size
     chunks = jp.reshape(padded, (num_chunks, face_chunk_size, 3))
+    chunk_masks = jp.reshape(padded_mask, (num_chunks, face_chunk_size))
     offsets = jp.arange(num_chunks, dtype=jp.int32) * face_chunk_size
     init = _init_carry(rays[0].shape[0])
     step = partial(_chunk_step, vertices=vertices, rays=rays)
-    carry, _ = jax.lax.scan(step, init, (chunks, offsets))
+    carry, _ = jax.lax.scan(step, init, (chunks, chunk_masks, offsets))
     mask, depth, u, v, idx = carry
     idx = jp.minimum(idx, num_faces - 1)
     return mask, depth, u, v, idx
 
 
-def intersect_triangles(triangles, rays, face_chunk_size=1024):
-    args = triangles.vertices, triangles.faces, rays
+def intersect_triangles(triangles, face_mask, rays, face_chunk_size):
+    args = triangles.vertices, triangles.faces, face_mask, rays
     args = args + (face_chunk_size,)
-    hit_mask, depth, u, v, face_index = intersect_chunked(*args)
+    hit_mask, depth, u, v, face_index = intersect_masked(*args)
     ray_origins, ray_directions = rays
     points = ray_origins + jp.expand_dims(depth, -1) * ray_directions
     normal_args = triangles.corner_normals, face_index, u, v

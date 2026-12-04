@@ -58,12 +58,11 @@ def compute_triangle_hit(compiled, rays, face_chunk):
 
 def build_triangle_hit(compiled, rays, face_chunk):
     triangles = compiled.triangles
-    args = triangles, rays, face_chunk
+    face_mask = compiled.triangle_mask[triangles.primitive_index]
+    args = triangles, face_mask, rays, face_chunk
     result = paz.graphics.mesh.intersect_triangles(*args)
     hit_mask, depth, points, normals, eyes, face_index, u, v = result
     primitive = triangles.primitive_index[face_index]
-    hit_mask = jp.logical_and(hit_mask, compiled.triangle_mask[primitive])
-    depth = jp.where(hit_mask, depth, paz.graphics.FARAWAY)
     albedo_args = triangles, face_index, u, v
     albedo = paz.graphics.albedo.compute_triangle_albedo(*albedo_args)
     args = hit_mask, depth, points, normals, eyes, albedo, primitive
