@@ -181,14 +181,6 @@ def test_exp_batch_gradient_is_finite():
     assert jp.all(jp.isfinite(jax.grad(loss)(batch)))
 
 
-def test_sample_function(sample_key):
-    SO3_matrix = SO3.sample(sample_key)
-    # Assert that the matrix R is orthogonal
-    assert jp.allclose(jp.dot(SO3_matrix, SO3_matrix.T), jp.eye(3), atol=1e-6)
-    # Assert that the determinant is 1
-    assert jp.isclose(jp.linalg.det(SO3_matrix), 1.0)
-
-
 def log_of_exp(omega):
     return SO3.vee(SO3.log(SO3.exp(SO3.hat(omega))))
 

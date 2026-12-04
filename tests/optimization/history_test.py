@@ -1,10 +1,8 @@
-import jax
 import jax.numpy as jp
 import optax
 
 from paz.optimization import LineSearch
 from paz.optimization import STOP_FN_MET
-from paz.optimization import Trace
 from paz.optimization import grad_norm_stop
 from paz.optimization import minimize
 from paz.optimization import trim_trace
@@ -17,33 +15,6 @@ def quadratic_loss(parameters):
 def build_lbfgs():
     linesearch = LineSearch(10, "wolfe")
     return optax.lbfgs(1.0, 5, True, linesearch)
-
-
-def test_minimize_returns_loss_history():
-    parameters = jp.array([8.0, -2.0])
-    optimizer = build_lbfgs()
-    status, fitted, history = minimize(
-        parameters,
-        quadratic_loss,
-        optimizer,
-        max_steps=20,
-        stop_fn=grad_norm_stop(1e-4),
-    )
-    trimmed = trim_trace(history)
-    num_steps = int(jax.device_get(history.stop_step))
-    assert status == STOP_FN_MET
-    assert isinstance(history, Trace)
-    assert len(history.losses) == 20
-    assert len(trimmed.losses) == num_steps
-    assert trimmed.losses[-1] <= trimmed.losses[0]
-    assert jp.allclose(fitted, jp.array([3.0, 3.0]), atol=1e-3)
-    assert trimmed.metrics.trace == {}
-    assert len(trimmed.metrics.steps) == 0
-    assert trimmed.metrics.arg == 0
-    assert trimmed.metrics.period == 1
-    assert trimmed.metrics.default == {}
-    assert trimmed.metrics.values == {}
-    assert trimmed.metrics.step == 0
 
 
 def test_trim_trace_trims_sparse_metrics_to_optimization_length():

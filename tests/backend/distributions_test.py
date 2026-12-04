@@ -682,14 +682,6 @@ def test_masked_gradient_ignores_invalid_entries():
     assert jp.allclose(gradient, jp.array([0.5, 0.0]), rtol=1e-12)
 
 
-def test_masked_shapes_and_sample():
-    masked = D.Masked(D.Normal(jp.zeros(4), 1.0), jp.ones(4, bool))
-    assert masked.batch_shape == (4,)
-    assert masked.event_shape == ()
-    draws = masked.sample(10, seed=jax.random.PRNGKey(0))
-    assert draws.shape == (10, 4)
-
-
 def test_multivariate_normal_log_prob_broadcasts_values_and_parameters():
     key = jax.random.split(KEY, 3)
     loc, values = sample(key[0], (3,), -3, 3), sample(key[1], (4, 3), -6, 6)

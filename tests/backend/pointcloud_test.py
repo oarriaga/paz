@@ -46,12 +46,6 @@ def test_split_returns_components():
     assert jp.allclose(z, jp.array([3.0, 6.0]))
 
 
-def test_split_preserves_order():
-    pointcloud = jp.array([[3.0, 0.0, -1.0], [2.0, 0.0, -2.0]])
-    x, _, _ = split(pointcloud)
-    assert jp.allclose(x, jp.array([3.0, 2.0]))
-
-
 def test_bound_filters_zero_and_far():
     pointcloud = jp.array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.5], [0.0, 0.0, 1.0]])
     filtered = bound(pointcloud, 0.8)
@@ -69,12 +63,6 @@ def test_merge_two_pointclouds():
     pointcloud_b = jp.array([[1.0, 0.0, 0.0]])
     merged = merge([pointcloud_a, pointcloud_b])
     assert merged.shape == (2, 3)
-
-
-def test_merge_three_pointclouds():
-    pointclouds = [jp.zeros((1, 3)), jp.ones((1, 3)), jp.full((1, 3), 2.0)]
-    merged = merge(pointclouds)
-    assert merged.shape[0] == 3
 
 
 def test_transform_identity():

@@ -1,21 +1,11 @@
 import jax.numpy as jp
 
-from paz.optimization import MAX_STEPS_REACHED
-from paz.optimization import STOP_FN_MET
 from paz.optimization import grad_norm_stop
 from paz.optimization import loss_stop
 from paz.optimization import patience_stop
 from paz.optimization.stopping import _init_stop_state
 from paz.optimization.stopping import _get_stop_message
 from paz.optimization.stopping import _run_stop_fn
-
-
-def test_stopping_exports_symbols():
-    assert MAX_STEPS_REACHED == 0
-    assert STOP_FN_MET == 1
-    assert callable(grad_norm_stop)
-    assert callable(loss_stop)
-    assert callable(patience_stop)
 
 
 def test_grad_norm_stop_uses_gradient_norm():

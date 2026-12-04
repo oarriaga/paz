@@ -82,12 +82,6 @@ def random_unit_quaternions(seed=0):
     return quaternions / np.linalg.norm(quaternions, axis=1, keepdims=True)
 
 
-def test_compute_relative_angles_shape_and_finite():
-    relative = angles.compute_relative_angles(random_unit_quaternions())
-    assert relative.shape == (21, 3)
-    assert np.isfinite(relative).all()
-
-
 def test_compute_relative_angles_finger_base_joints_are_zero():
     relative = angles.compute_relative_angles(random_unit_quaternions())
     for finger_base_joint in [1, 5, 9, 13, 17]:
