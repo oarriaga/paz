@@ -15,11 +15,6 @@ from paz.graphics.mesh import (
     tile_render_binned_soft_mask,
 )
 
-# The multi-mesh goldens match neither the CPU nor an RTX A4000: one
-# silhouette pixel of the sphere mesh flips between hit and miss.
-STALE = "multi-mesh goldens do not match on CPU or GPU"
-xfail_stale_golden = pytest.mark.xfail(strict=True, reason=STALE)
-
 
 def build_intrinsics(y_FOV, image_shape):
     return paz.graphics.camera.compute_intrinsics(y_FOV, *image_shape)
@@ -172,7 +167,6 @@ def render_multi_mesh(image_shape=(24, 24), tiles=(1, 1), chunk_size=1024):
     return render(*args, tiles, chunk_size)
 
 
-@xfail_stale_golden
 def test_multi_mesh_render_matches_snapshot():
     image, depth = render_multi_mesh()
     assert_snapshot(image, "mesh_multi_image.npy", 1e-3)
@@ -186,7 +180,6 @@ def test_multi_mesh_render_is_tile_invariant():
     assert compute_max_abs_difference(actual_depth, expected_depth) <= 1e-4
 
 
-@xfail_stale_golden
 def test_multi_mesh_render_masks_matches_snapshot():
     shape, intrinsics, pose, scene, _, lights = make_multi_mesh_scene()
     args = shape, intrinsics, pose, scene, lights, (0.1, 10.0), (1, 1), 1024
@@ -195,7 +188,6 @@ def test_multi_mesh_render_masks_matches_snapshot():
     assert_snapshot(masks, "mesh_multi_masks.npy", 1e-3)
 
 
-@xfail_stale_golden
 def test_multi_mesh_gradient_matches_snapshot():
     shape, intrinsics, pose, _, _, lights = make_multi_mesh_scene((12, 12))
     cube, sphere = build_cube_mesh(), build_sphere_mesh()
