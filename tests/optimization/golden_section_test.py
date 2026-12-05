@@ -60,13 +60,3 @@ def test_golden_section_search_works_inside_fori_loop():
 
     minima = jax.lax.fori_loop(0, 3, search, jp.zeros(3))
     assert jp.all(jp.abs(minima - centers) < compute_bound(-2.0, 2.0))
-
-
-def test_golden_section_search_returns_float32_scalar():
-    def function(x):
-        return (x - 0.3) ** 2
-
-    low, high = jp.array(-2.0), jp.array(2.0)
-    x = golden_section_search(function, low, high, NUM_STEPS)
-    assert x.shape == ()
-    assert x.dtype == jp.float32

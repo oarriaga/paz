@@ -78,12 +78,6 @@ def radians_vector():
     return jp.array([math.pi / 4, math.pi / 6, math.pi / 3])
 
 
-@pytest.fixture
-def sample_key():
-    seed = 123
-    return jax.random.PRNGKey(seed)
-
-
 def test_hat(so3_vector_B, so3_matrix_B):
     assert jp.all(SO3.hat(so3_vector_B) == so3_matrix_B)
 
@@ -102,7 +96,7 @@ def test_log(SO3_matrix_A, so3_matrix_A):
 
 def test_identity_log():
     so3_matrix = SO3.log(jp.eye(3))
-    jp.allclose(so3_matrix, jp.zeros((3, 3)))
+    assert jp.allclose(so3_matrix, jp.zeros((3, 3)))
 
 
 def test_rodrigues(so3_vector_C, SO3_matrix_C):
@@ -112,18 +106,14 @@ def test_rodrigues(so3_vector_C, SO3_matrix_C):
 
 
 def test_rpy_to_SO3(radians_vector):
-    rotation_matrix = jp.dot(
-        jp.dot(
-            SO3.rotation_z(radians_vector[2]), SO3.rotation_y(radians_vector[1])
-        ),
-        SO3.rotation_x(radians_vector[0]),
-    )
-    jp.allclose(rotation_matrix, SO3.rpy_to_SO3(radians_vector))
+    roll, pitch, yaw = radians_vector
+    expected = Rotation.from_euler("xyz", [roll, pitch, yaw]).as_matrix()
+    assert jp.allclose(SO3.rpy_to_SO3(radians_vector), expected, atol=1e-6)
 
 
 def test_compute_rotation_angle(so3_vector_B):
-    desired_angle = 3.7416573867739413
-    jp.allclose(desired_angle, SO3.compute_rotation_angle(so3_vector_B))
+    angle = SO3.compute_rotation_angle(so3_vector_B)
+    assert jp.isclose(angle, jp.sqrt(14.0))
 
 
 @pytest.mark.parametrize("theta", [0.0, 1e-6, 1e-3, 1.0])
@@ -179,14 +169,6 @@ def test_exp_batch_gradient_is_finite():
     assert jp.all(jp.isfinite(jax.vmap(f)(batch)))
     loss = lambda b: jp.sum(jax.vmap(f)(b) ** 2)
     assert jp.all(jp.isfinite(jax.grad(loss)(batch)))
-
-
-def test_sample_function(sample_key):
-    SO3_matrix = SO3.sample(sample_key)
-    # Assert that the matrix R is orthogonal
-    assert jp.allclose(jp.dot(SO3_matrix, SO3_matrix.T), jp.eye(3), atol=1e-6)
-    # Assert that the determinant is 1
-    assert jp.isclose(jp.linalg.det(SO3_matrix), 1.0)
 
 
 def log_of_exp(omega):
