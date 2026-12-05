@@ -107,3 +107,17 @@ def test_covariance_tuner_starts_from_matrix_guess():
     sigma = tune_one_episode(compute_cholesky_sigma, initial_sigma)
     expected = initial_sigma / initial_sigma[0, 0]
     assert jp.allclose(sigma / sigma[0, 0], expected, atol=1e-4)
+
+
+def test_tuner_runs_when_x64_is_enabled_after_import():
+    def log_density_fn(position):
+        return -jp.sum(position ** 2)
+
+    was_x64_enabled = jax.config.read("jax_enable_x64")
+    try:
+        jax.config.update("jax_enable_x64", True)
+        tune = Tuner(log_density_fn, jp.zeros((2, 2)))
+        tuned_sigma = tune(jax.random.PRNGKey(0), 5, 2, 0.1).sigma
+    finally:
+        jax.config.update("jax_enable_x64", was_x64_enabled)
+    assert jp.isfinite(tuned_sigma)

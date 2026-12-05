@@ -201,7 +201,8 @@ def tune_chain(log_density_fn, compute_rate, num_steps, sigma, state, key):
     keys = jax.random.split(key, num_steps)
     kernel_state, infos = jax.lax.scan(step, state.kernel_state, keys)
     acceptance_rate = jp.mean(infos.is_accepted, axis=0)
-    factor = compute_rate(acceptance_rate)
+    # The fit is float32 when x64 is enabled after this module is imported.
+    factor = compute_rate(acceptance_rate).astype(scale.dtype)
     positions = jax.vmap(flatten)(infos.proposal.state.position)
     info = TunerInfo(scale, factor, acceptance_rate)
     return TunerState(kernel_state, scale, factor), Chain(info, positions)
