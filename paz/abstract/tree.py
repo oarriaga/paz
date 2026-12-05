@@ -102,8 +102,8 @@ class Tree:
             raise ValueError("Found edge already from source to target")
         if {target_node: source_node} in self.edges:
             raise ValueError("Found edge already from target to source: cycle")
-        # if self._parent[target_node] != NO_PARENT:
-        #     raise ValueError('Target {target_node} has already a parent')
+        if self._parent[target_node] != NO_PARENT:
+            raise ValueError(f"Target {target_node} has already a parent")
         self._edges.append({source_node: target_node})
         self._children[source_node].append(target_node)
         self._parent[target_node] = source_node

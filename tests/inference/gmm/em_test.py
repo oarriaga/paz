@@ -72,7 +72,6 @@ def test_fit_gmm_em_recovers_weights_1d():
     assert float(max_diff) < 0.2
 
 
-@pytest.mark.xfail(strict=True, reason="full log_prob rejects many samples")
 def test_fit_gmm_em_recovers_means_full_covariance():
     key = jax.random.PRNGKey(3)
     sample_key, fit_key = jax.random.split(key)

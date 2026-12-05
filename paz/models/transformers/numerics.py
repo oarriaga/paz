@@ -21,5 +21,5 @@ def add_residual(left, right):
         return left + right
     left = ops.cast(left, "float32")
     right = ops.cast(right, "float32")
-    output = clip_float16(ops.add(left, right))
+    output = ops.clip(ops.add(left, right), -65504, 65504)
     return ops.cast(output, "float16")
