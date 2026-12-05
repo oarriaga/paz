@@ -208,8 +208,8 @@ def remove_outliers(pointcloud, num_stdvs=3.0):
     cut_off = data_stdv * num_stdvs
     lower_cutoff = data_mean - cut_off
     upper_cutoff = data_mean + cut_off
-    is_above_lower_cutoff = jp.all(pointcloud > lower_cutoff, axis=1)
-    is_below_upper_cutoff = jp.all(pointcloud < upper_cutoff, axis=1)
+    is_above_lower_cutoff = jp.all(pointcloud >= lower_cutoff, axis=1)
+    is_below_upper_cutoff = jp.all(pointcloud <= upper_cutoff, axis=1)
     mask = jp.logical_and(is_above_lower_cutoff, is_below_upper_cutoff)
     return pointcloud[mask]
 
