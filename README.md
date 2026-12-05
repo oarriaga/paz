@@ -11,25 +11,51 @@ PAZ is a perception library written in JAX on Keras 3: differentiable rendering,
   <img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/hero.png" alt="Shapes rendered with paz.graphics" width="100%">
 </p>
 
-<p align="center">
-  <a href="examples/differentiable_shape_rendering"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/tile_rendering.png" alt="Differentiable rendering" width="19%"></a>
-  <a href="examples/probabilistic_programming"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/tile_inference.png" alt="Probabilistic programming" width="19%"></a>
-  <a href="examples/rf_detr"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/tile_vision.png" alt="Computer vision" width="19%"></a>
-  <a href="examples/depth_anything3"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/tile_foundation.png" alt="Foundation models" width="19%"></a>
-  <a href="examples/sonic"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/tile_robotics.png" alt="Robotics and control" width="19%"></a>
-</p>
+## Selected examples
 
-<p align="center"><sub>Images made with paz by <a href="scripts/readme">scripts/readme</a>. Photo in the computer vision and foundation model tiles: <a href="https://www.flickr.com/photos/utahdarkhorse/3470619108">TexasDarkHorse</a> (COCO val2017 image 527427), <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>.</sub></p>
+Click a title or an image to open the example or application that produced it.
 
-## Areas
+### Differentiable rendering · `paz.graphics`
 
-| Area | What it offers | Subpackage | Example |
-|---|---|---|---|
-| Differentiable rendering | Ray tracing of shapes and meshes with Phong and Cook-Torrance shading, cameras, lights and patterns; renders are JAX functions that can be passed to `jax.grad`, `jax.jit` and `jax.vmap` | `paz.graphics` | [differentiable_shape_rendering](examples/differentiable_shape_rendering) |
-| Probabilistic programming | Priors, observables and probabilistic graphical models, Metropolis-Hastings sampling with adaptive tuners, bijector fitting, serialization | `paz.inference` | [probabilistic_programming](examples/probabilistic_programming) |
-| Computer vision | Image, box, keypoint and geometry functions; detection, classification, keypoint, pose and segmentation models; application factories that return a ready-to-call function | `paz.backend`, `paz.models`, `paz.applications` | [rf_detr](examples/rf_detr) |
-| Foundation models | Depth Anything 3, DINOv2, DINOv3, Florence-2, Gemma 4, SAM 2 and Whisper | `paz.models.foundation` | [sam2](examples/sam2) |
-| Robotics and control | FLOWER vision-language-action model, SONIC and GEAR-WBC humanoid controllers, PPO training for legged locomotion | `paz.models.foundation` (`flower`, `sonic`, `gear_wbc`) | [rl_gym](examples/rl_gym) |
+| [Scene optimization](examples/differentiable_shape_rendering/optimize_scene.py) | [Image gradients](examples/differentiable_shape_rendering/visualize_scene_gradients.py) | [Textured primitives](examples/differentiable_rendering/prototypes.py) |
+|---|---|---|
+| <a href="examples/differentiable_shape_rendering/optimize_scene.py"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/gallery_scene_optimization.png" alt="A target render and three steps of fitting a sphere's color and the light position to it" width="280"></a> | <a href="examples/differentiable_shape_rendering/visualize_scene_gradients.py"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/gallery_gradients.png" alt="A render and the gradient of every pixel with respect to the sphere's x, y and z position" width="280"></a> | <a href="examples/differentiable_rendering/prototypes.py"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/gallery_patterns.png" alt="A sphere, cylinder and cube with spherical and cylindrical checker patterns" width="280"></a> |
+
+### Probabilistic programming · `paz.inference`
+
+| [Bayesian linear regression](examples/probabilistic_programming/linear_regression.py) | [Gaussian mixtures](examples/probabilistic_programming/gaussian_mixture_model.py) |
+|---|---|
+| <a href="examples/probabilistic_programming/linear_regression.py"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/gallery_regression.png" alt="Prior lines in coral and posterior lines in teal over noisy observations" width="280"></a> | <a href="examples/probabilistic_programming/gaussian_mixture_model.py"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/gallery_mixture.png" alt="Gaussian mixtures fitted with EM to two clusters and to a ring" width="280"></a> |
+
+### Detection, segmentation and pose · `paz.applications`
+
+| [Object detection (RF-DETR)](examples/rf_detr) | [Promptable segmentation (SAM 2)](examples/sam2) | [2D human pose (HigherHRNet)](examples/human_pose_estimation_2D) |
+|---|---|---|
+| <a href="examples/rf_detr"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/gallery_detection.png" alt="RF-DETR boxes and class names on a dinner photo" width="280"></a> | <a href="examples/sam2"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/gallery_segmentation.png" alt="SAM 2 masks of a cat, a desk and a dresser, each from one clicked point" width="280"></a> | <a href="examples/human_pose_estimation_2D"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/gallery_human_pose.png" alt="HigherHRNet skeletons of two skiers" width="280"></a> |
+
+### Foundation models and matching · `paz.models.foundation`, `paz.models.feature`
+
+| [Depth (Depth Anything 3)](examples/depth_anything3) | [Video tracking (SAM 2)](examples/sam2/track_video.py) | [Feature matching (XFeat + LighterGlue)](paz/applications/feature_matchers.py) |
+|---|---|---|
+| <a href="examples/depth_anything3"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/gallery_depth.png" alt="A kitchen photo and its Depth Anything 3 depth map" width="280"></a> | <a href="examples/sam2/track_video.py"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/gallery_tracking.png" alt="SAM 2 tracking three objects through a rendered camera orbit" width="280"></a> | <a href="paz/applications/feature_matchers.py"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/gallery_matching.png" alt="XFeat and LighterGlue matches between a photo and a warped copy" width="280"></a> |
+
+### Robotics and control · `paz.models.foundation`
+
+| [Humanoid control (SONIC)](examples/sonic) | [Vision-language-action (FLOWER)](examples/flower) |
+|---|---|
+| <a href="examples/sonic"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/gallery_sonic.png" alt="Three frames of a Unitree G1 kicking in MuJoCo, driven by SONIC" width="280"></a> | <a href="examples/flower"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/gallery_flower.png" alt="FLOWER picking up a can and placing it in a basket in LIBERO" width="280"></a> |
+
+### Classic applications · `paz.applications`
+
+| [Emotion classifier](examples/emotion_classifier) | [Face keypoints](examples/keypoint_estimation) | [6D head pose](examples/head_pose_estimation_6D) |
+|---|---|---|
+| <a href="examples/emotion_classifier"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/emotion.gif" alt="Face box with the predicted emotion" width="280"></a> | <a href="examples/keypoint_estimation"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/keypoints.png" alt="Facial keypoints on three faces" width="280"></a> | <a href="examples/head_pose_estimation_6D"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/head_pose.png" alt="Head pose axes and keypoints on a group of faces" width="280"></a> |
+
+| [Eigenfaces](examples/eigenfaces) | [Spatial transformer networks](examples/spatial_transformer_networks) | [Hand pose](examples/hand_pose_estimation) |
+|---|---|---|
+| <a href="examples/eigenfaces"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/eigenfaces.png" alt="Grid of eigenfaces" width="280"></a> | <a href="examples/spatial_transformer_networks"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/attention.png" alt="Cluttered MNIST digits, the attended box and the resampled digit" width="280"></a> | <a href="examples/hand_pose_estimation"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/minimal_hand_example.jpg" alt="Hand keypoints and skeleton" width="280"></a> |
+
+<sub>New images made with paz by [scripts/readme](scripts/readme); the classic applications show images from earlier PAZ releases. Photos from COCO val2017, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/): [MollySVH](https://www.flickr.com/photos/18472724@N00/4252543190) (detection), [tachyondecay](https://www.flickr.com/photos/tachyondecay/4340091694) (segmentation), [Nick J Webb](https://www.flickr.com/photos/nickwebb/3404640306) (human pose), [phandcp](https://www.flickr.com/photos/conradpeter/6924897347) (depth), [angusgr](https://www.flickr.com/photos/angusgr/5987177856) (matching).</sub>
 
 ## Installation
 
@@ -116,25 +142,6 @@ posterior = model.infer(key_infer, observations, num_samples=2000)
 print(posterior.samples.mu.mean(), posterior.samples.mu.std())
 ```
 
-### Optimization
-
-`paz.optimization.minimize` runs any optax optimizer and returns the status, the parameters with the lowest loss, and the loss history:
-
-```python
-import jax.numpy as jp
-import optax
-import paz
-
-def compute_loss(parameters):
-    return jp.sum((parameters - jp.array([1.0, -3.0])) ** 2)
-
-parameters = jp.array([8.0, -2.0])
-optimizer = optax.adam(0.1)
-minimize = paz.optimization.minimize
-status, fitted, history = minimize(parameters, compute_loss, optimizer, 500)
-print(fitted, history.losses[-1])
-```
-
 ### Foundation models
 
 Depth from one or more views with Depth Anything 3:
@@ -187,57 +194,7 @@ Application factories are listed in [paz/applications/\_\_init\_\_.py](paz/appli
 
 ## Examples
 
-**Differentiable rendering:**
-[differentiable_rendering](examples/differentiable_rendering),
-[differentiable_shape_rendering](examples/differentiable_shape_rendering),
-[differentiable_mesh_rendering](examples/differentiable_mesh_rendering),
-[multi_view_mesh_optimization](examples/multi_view_mesh_optimization)
-
-**Probabilistic programming:**
-[probabilistic_programming](examples/probabilistic_programming),
-[probabilistic_keypoint_estimation](examples/probabilistic_keypoint_estimation)
-
-**Computer vision:**
-[object_detection](examples/object_detection),
-[efficientdet](examples/efficientdet),
-[rf_detr](examples/rf_detr),
-[pf_rpn](examples/pf_rpn),
-[face_detection](examples/face_detection),
-[hand_detection](examples/hand_detection),
-[emotion_classifier](examples/emotion_classifier),
-[imdb_classifier](examples/imdb_classifier),
-[keypoint_estimation](examples/keypoint_estimation),
-[hand_pose_estimation](examples/hand_pose_estimation),
-[head_pose_estimation_6D](examples/head_pose_estimation_6D),
-[human_pose_estimation_2D](examples/human_pose_estimation_2D),
-[human_pose_estimation_3D](examples/human_pose_estimation_3D),
-[pix2pose](examples/pix2pose),
-[implicit_orientation_learning](examples/implicit_orientation_learning),
-[semantic_segmentation](examples/semantic_segmentation),
-[unsupervised_part_segmentation](examples/unsupervised_part_segmentation),
-[plane_detection](examples/plane_detection),
-[structure_from_motion](examples/structure_from_motion),
-[eigenfaces](examples/eigenfaces)
-
-**Learning methods:**
-[prototypical_networks](examples/prototypical_networks),
-[model_agnostic_meta_learning](examples/model_agnostic_meta_learning),
-[spatial_transformer_networks](examples/spatial_transformer_networks),
-[action_scores](examples/action_scores)
-
-**Foundation models:**
-[depth_anything3](examples/depth_anything3),
-[sam2](examples/sam2),
-[gemma4](examples/gemma4),
-[speech_to_text](examples/speech_to_text),
-[remote](examples/remote)
-
-**Robotics and control:**
-[flower](examples/flower),
-[sonic](examples/sonic),
-[gear_wbc](examples/gear_wbc),
-[learning_to_walk](examples/learning_to_walk),
-[rl_gym](examples/rl_gym)
+The gallery above is a selection. Every folder in [examples](examples) is a standalone script or demo, most with a README.
 
 ## Documentation
 
