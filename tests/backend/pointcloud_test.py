@@ -219,9 +219,6 @@ def test_remove_outliers_drops_a_far_point():
     assert jp.array_equal(remove_outliers(pointcloud), inliers)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "remove_outliers drops every point when one axis has zero spread, "
-    "as in a planar pointcloud"))
 def test_remove_outliers_keeps_a_planar_pointcloud():
     key = jax.random.PRNGKey(0)
     x_y = jax.random.uniform(key, (200, 2), minval=-1.0, maxval=1.0)
