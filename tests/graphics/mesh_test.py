@@ -15,14 +15,6 @@ from paz.graphics.mesh import (
     tile_render_binned_soft_mask,
 )
 
-# The multi-mesh goldens match neither the CPU nor an RTX A4000: one
-# silhouette pixel of the sphere mesh flips between hit and miss.
-STALE = "multi-mesh goldens do not match on CPU or GPU"
-xfail_stale_golden = pytest.mark.xfail(strict=True, reason=STALE)
-IS_GPU = jax.default_backend() != "cpu"
-TILING = "tiling flips a silhouette pixel on GPU"
-xfail_tiling_on_gpu = pytest.mark.xfail(IS_GPU, strict=True, reason=TILING)
-
 
 def build_intrinsics(y_FOV, image_shape):
     return paz.graphics.camera.compute_intrinsics(y_FOV, *image_shape)
@@ -175,14 +167,12 @@ def render_multi_mesh(image_shape=(24, 24), tiles=(1, 1), chunk_size=1024):
     return render(*args, tiles, chunk_size)
 
 
-@xfail_stale_golden
 def test_multi_mesh_render_matches_snapshot():
     image, depth = render_multi_mesh()
     assert_snapshot(image, "mesh_multi_image.npy", 1e-3)
     assert_snapshot(depth, "mesh_multi_depth.npy", 3e-3)
 
 
-@xfail_tiling_on_gpu
 def test_multi_mesh_render_is_tile_invariant():
     expected_image, expected_depth = render_multi_mesh()
     actual_image, actual_depth = render_multi_mesh((24, 24), (2, 4), 13)
@@ -190,7 +180,6 @@ def test_multi_mesh_render_is_tile_invariant():
     assert compute_max_abs_difference(actual_depth, expected_depth) <= 1e-4
 
 
-@xfail_stale_golden
 def test_multi_mesh_render_masks_matches_snapshot():
     shape, intrinsics, pose, scene, _, lights = make_multi_mesh_scene()
     args = shape, intrinsics, pose, scene, lights, (0.1, 10.0), (1, 1), 1024
@@ -199,7 +188,6 @@ def test_multi_mesh_render_masks_matches_snapshot():
     assert_snapshot(masks, "mesh_multi_masks.npy", 1e-3)
 
 
-@xfail_stale_golden
 def test_multi_mesh_gradient_matches_snapshot():
     shape, intrinsics, pose, _, _, lights = make_multi_mesh_scene((12, 12))
     cube, sphere = build_cube_mesh(), build_sphere_mesh()
@@ -514,12 +502,37 @@ def render_mesh_depth(scene, mask):
     return paz.graphics.render(*args, (1, 1), 1024)[1]
 
 
-@pytest.mark.xfail(strict=True, reason="a masked mesh still occludes meshes")
 def test_masked_mesh_does_not_occlude_visible_mesh():
-    # build_triangle_hit picks the closest triangle over all meshes and
-    # only then applies the node mask, leaving holes in the visible mesh.
     cube, sphere = build_cube_mesh(), build_sphere_mesh()
     scene = paz.graphics.Scene([cube, sphere])
     depth = render_mesh_depth(scene, jp.array([True, False]))
     expected = render_mesh_depth(paz.graphics.Scene([cube]), None)
     assert compute_max_abs_difference(depth, expected) <= 1e-4
+
+
+def build_masked_slab():
+    vertices, faces, edges = build_cube(1.0)
+    colors = build_vertex_colors(vertices, [0.2, 0.8, 0.2])
+    material = Material(jp.zeros(3), 0.1, 0.9, 0.1, 100)
+    pose = SE3.scaling(jp.array([3.0, 0.05, 3.0]))
+    return Mesh(vertices, colors, pose, material, faces, edges)
+
+
+def render_shadowed_mesh_scene(meshes, mask):
+    camera_pose = SE3.view_transform(
+        jp.array([0.0, 2.4, -5.0]), jp.zeros(3), jp.array([0.0, 1.0, 0.0])
+    )
+    lights = [PointLight(jp.ones(3), jp.array([0.0, 6.0, -1.5]))]
+    intrinsics = build_intrinsics(jp.pi / 3.0, (32, 32))
+    scene = paz.graphics.Scene(meshes)
+    args = (32, 32), intrinsics, camera_pose, scene, mask, lights
+    return paz.graphics.render(*args, (1, 1), 1024, True)[0]
+
+
+def test_masked_mesh_does_not_hide_shadow_casters():
+    blocker, slab = build_mesh_only_shadow_scene().nodes
+    meshes = [blocker, slab, build_masked_slab()]
+    mask = jp.array([True, True, False])
+    image = render_shadowed_mesh_scene(meshes, mask)
+    expected = render_shadowed_mesh_scene([blocker, slab], None)
+    assert compute_max_abs_difference(image, expected) <= 1e-4
