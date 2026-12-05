@@ -37,7 +37,7 @@ dependencies = [
     "numpy>=1.26",
     "opencv-python>=4.8,<5",
     "keras>=3",
-    "jax",
+    "jax!=0.10.2",
     "flatbuffers",
     "matplotlib",
     "optax",
