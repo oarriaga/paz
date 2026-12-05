@@ -6,6 +6,7 @@ import time as pytime
 from dataclasses import dataclass, field
 
 import jax
+import keras
 
 
 _NAMESPACE_RULES = {
@@ -220,10 +221,17 @@ def _build_wrapper(function, event_name, kind, wrap_returned=False):
 def _should_wrap_value(module, module_name, value, prefix):
     if not _is_function_value(value) or getattr(value, _WRAPPED_FLAG, False):
         return False
+    if _is_keras_registered(value):
+        return False
     value_module = getattr(value, "__module__", "")
     if not value_module.startswith(prefix):
         return False
     return hasattr(module, "__path__") or value_module == module_name
+
+
+def _is_keras_registered(value):
+    # Keras serializes registered objects by identity; a wrapper breaks it.
+    return value in keras.saving.get_custom_objects().values()
 
 
 def _wrap_module_values(module_name, prefix, wrap_returned):
