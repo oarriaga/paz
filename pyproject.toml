@@ -38,6 +38,7 @@ dependencies = [
     "opencv-python>=4.8,<5",
     "keras>=3",
     "jax",
+    "flatbuffers",
     "matplotlib",
     "optax",
     "pyyaml>=6",
