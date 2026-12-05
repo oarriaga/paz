@@ -11,17 +11,23 @@ INK = jp.array([0.22, 0.29, 0.40])
 
 HERO_SIZE = (640, 1600)
 TILE_SIZE = (240, 320)
+GALLERY_SIZE = (480, 640)
 BORDER = 4
 
 # COCO val2017 image 527427, CC BY 2.0
 # (https://creativecommons.org/licenses/by/2.0/), photo by Flickr user
 # TexasDarkHorse: https://www.flickr.com/photos/utahdarkhorse/3470619108
-PHOTO_URL = "http://images.cocodataset.org/val2017/000000527427.jpg"
+PHOTO_ID = 527427
 
 
 def load_photo():
-    filename = PHOTO_URL.split("/")[-1]
-    path = get_file(filename, PHOTO_URL, cache_subdir="paz/images")
+    return load_coco_photo(PHOTO_ID)
+
+
+def load_coco_photo(image_id):
+    filename = f"{image_id:012d}.jpg"
+    url = "http://images.cocodataset.org/val2017/" + filename
+    path = get_file(filename, url, cache_subdir="paz/images")
     return paz.image.load(path)
 
 

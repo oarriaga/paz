@@ -46,6 +46,8 @@ def build_plant(scene_path):
     model.vis.headlight.diffuse = 0.3
     model.vis.map.shadowclip = 4.0
     model.vis.quality.shadowsize = 8192
+    model.vis.global_.offwidth = 2048
+    model.vis.global_.offheight = 2048
     return model
 
 
