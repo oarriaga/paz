@@ -44,7 +44,7 @@ Minka (1998), https://tminka.github.io/papers/minka-linear.pdf
 
 The script runs five steps:
    1. evidence picks the polynomial order, the likelihood cannot
-   2. the same data in three units: which order does each prior pick?
+   2. the same data in several units: which order does each prior pick?
    3. the same test on many data sets
    4. how sure the model is about new outputs (eq. 40-41)
    5. samples from paz agree with the formula of the posterior (eq. 27)
@@ -68,9 +68,10 @@ Selection = namedtuple("Selection", ["order", "log_evidences", "curve"])
 Posterior = namedtuple("Posterior", ["mean", "precision", "residual"])
 
 
-def sample_data(key, coefficients, num_points, noise_variance):
+def sample_data(key, coefficients, num_points, noise_variance, input_range):
     key_inputs, key_noise = jax.random.split(key)
-    x = jax.random.uniform(key_inputs, (num_points,), minval=-4, maxval=4)
+    low, high = input_range
+    x = jax.random.uniform(key_inputs, (num_points,), minval=low, maxval=high)
     X = build_polynomial_inputs(x, coefficients.shape[1] - 1)
     noise = jax.random.normal(key_noise, (1, num_points))
     return x, coefficients @ X + jp.sqrt(noise_variance) * noise
@@ -87,7 +88,9 @@ def build_best_invariant_precision(X, Y, V):
 def compute_optimal_alpha(X, Y, V):
     size = len(X) * len(Y)
     explained = jp.trace(jp.linalg.solve(V, compute_projected_outer(X, Y)))
-    return size / (explained - size)
+    # When the fit explains no more than noise would, the best alpha is
+    # infinite: all weights go to zero. A large alpha stands in for it.
+    return size / jp.maximum(explained - size, 1e-12)
 
 
 def compute_projected_outer(X, Y):
@@ -218,7 +221,9 @@ if __name__ == "__main__":
     parser.add_argument("--sigma", type=float, default=1.0)
     parser.add_argument("--mean_tolerance", type=float, default=0.05)
     parser.add_argument("--stdv_tolerance", type=float, default=0.1)
+    parser.add_argument("--input_range", type=float, nargs=2)
     parser.set_defaults(input_scales=[0.01, 1.0, 100.0])
+    parser.set_defaults(input_range=[-4.0, 4.0])
     parser.set_defaults(ridge_exponents=[-14, 14])
     args = parser.parse_args()
     print(__doc__)
@@ -227,9 +232,10 @@ if __name__ == "__main__":
     true_coefficients = jp.array([[1.0, 5.0, -1.0, 0.2]])
     true_order = true_coefficients.shape[1] - 1
     data_args = (true_coefficients, args.num_points, args.noise_variance)
+    data_args = data_args + (args.input_range,)
     x, Y = sample_data(keys[0], *data_args)
     V = args.noise_variance * jp.eye(1)
-    grid = jp.linspace(-4, 4, 200)
+    grid = jp.linspace(*args.input_range, 200)
     truth = (true_coefficients @ build_polynomial_inputs(grid, true_order))[0]
     orders = range(1, args.max_order + 1)
     plot.configure(fontsize=12)
@@ -237,7 +243,9 @@ if __name__ == "__main__":
     print(f"Step 1. Pick the order with the evidence. True order {true_order}.")
     print("order  log likelihood  log evidence")
     figsize = (3 * args.max_order, 3.5)
-    figure, axes = plot.subplots(1, args.max_order, figsize, sharey=True)
+    kwargs = {"sharey": True, "squeeze": False}
+    figure, axes = plot.subplots(1, args.max_order, figsize, **kwargs)
+    axes = axes[0]
     log_likelihoods, log_evidences = [], []
     for order, axis in zip(orders, axes):
         X = build_polynomial_inputs(x, order)
@@ -277,12 +285,13 @@ if __name__ == "__main__":
     priors = (invariant, ridge)
     num_scales = len(args.input_scales)
 
-    print("Step 2. Same data, x written in three units.")
+    print(f"Step 2. Same data, x written in {num_scales} units.")
     print("prior      x times  picked order  error of the fit")
     figsize = (4.5 * num_scales, 10)
     height_ratios = [3, 1.3] * len(priors)
     kwargs = {"figsize": figsize, "height_ratios": height_ratios}
-    figure, axes = plot.subplots(2 * len(priors), num_scales, **kwargs)
+    shape = (2 * len(priors), num_scales)
+    figure, axes = plot.subplots(*shape, squeeze=False, **kwargs)
     for row, prior in enumerate(priors):
         for column, scale in enumerate(args.input_scales):
             select_args = (scale * x, Y, V, args.max_order, scale * grid)
@@ -303,7 +312,7 @@ if __name__ == "__main__":
             axis.set_ylim(0, 1)
             plot.set_labels(axis, x="polynomial order", y="probability")
     plot.legend(axes[0, 0])
-    title = "Step 2. One data set, three units for x. True order"
+    title = f"Step 2. One data set, {num_scales} units for x. True order"
     figure.suptitle(f"{title} {true_order} (dotted)")
     figure.tight_layout()
     plot.show()
@@ -356,7 +365,7 @@ if __name__ == "__main__":
     Y_line = args.line_slope * X_line + jp.sqrt(V_line[0, 0]) * noise
     K_line = build_invariant_precision(X_line, args.line_alpha)
     posterior_line = compute_posterior(X_line, Y_line, K_line)
-    line_grid = jp.linspace(-5, 5, 200)
+    line_grid = jp.linspace(-5, 5, 201)
     predictive_args = (posterior_line, V_line, line_grid[None])
     mean, covariances = compute_predictive(*predictive_args)
     stdv = jp.sqrt(covariances[:, 0, 0])

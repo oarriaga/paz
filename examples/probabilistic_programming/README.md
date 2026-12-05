@@ -5,6 +5,7 @@ sampling, marginalized discrete variables and model serialization.
 
 | Script | What it does |
 | --- | --- |
+| `bayesian_linear_regression.py` | Closed-form regression after Minka; compares the ridge prior with the invariant prior. |
 | `change_point_switch.py` | Change-point linear regression; marginalizes the discrete switch index. |
 | `discretize_distribution.py` | Discretizes a normal and a skewed distribution into a fixed number of steps. |
 | `fit_bijector.py` | Fits a bijector so a base distribution matches a LogNormal target. |
