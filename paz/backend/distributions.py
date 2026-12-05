@@ -593,16 +593,8 @@ class TruncatedNormal(_TruncatedNormalBase, Distribution):
         std_low, std_high = _standardized_bounds(
             self.loc, self.scale, self.low, self.high
         )
-        log_norm = normal_log_cdf_difference(std_high, std_low)
-        norm = jp.exp(log_norm)
-        weighted = std_low * _normal_pdf(std_low)
-        weighted = weighted - std_high * _normal_pdf(std_high)
-        log_diff = _log_abs_sub_exp(
-            _normal_log_pdf(std_low), _normal_log_pdf(std_high)
-        )
-        variance = jp.square(self.scale) * (
-            1.0 + weighted / norm - jp.exp(2.0 * (log_diff - log_norm))
-        )
+        _, shift, weighted = _truncation_terms(std_low, std_high)
+        variance = jp.square(self.scale) * (1.0 + weighted - shift**2)
         return _fill(variance, self.batch_shape, self.dtype)
 
     def stddev(self):
@@ -612,11 +604,9 @@ class TruncatedNormal(_TruncatedNormalBase, Distribution):
         std_low, std_high = _standardized_bounds(
             self.loc, self.scale, self.low, self.high
         )
-        log_norm = normal_log_cdf_difference(std_high, std_low)
-        weighted = std_low * _normal_pdf(std_low)
-        weighted = weighted - std_high * _normal_pdf(std_high)
+        log_norm, _, weighted = _truncation_terms(std_low, std_high)
         entropy = 0.5 * (1.0 + jp.log(2.0) + LOG_PI) + jp.log(self.scale)
-        entropy = entropy + log_norm + 0.5 * weighted / jp.exp(log_norm)
+        entropy = entropy + log_norm + 0.5 * weighted
         return _fill(entropy, self.batch_shape, self.dtype)
 
     def sample(self, num_samples=1, seed=None):
@@ -2342,6 +2332,27 @@ def _standardized_bounds(loc, scale, low, high):
     return (low - loc) / scale, (high - loc) / scale
 
 
+def _truncation_terms(std_low, std_high):
+    log_norm = normal_log_cdf_difference(std_high, std_low)
+    low_ratio = _density_mass_ratio(std_low, log_norm)
+    high_ratio = _density_mass_ratio(std_high, log_norm)
+    shift = low_ratio - high_ratio
+    low_weighted = _zero_if_infinite(std_low) * low_ratio
+    weighted = low_weighted - _zero_if_infinite(std_high) * high_ratio
+    return log_norm, shift, weighted
+
+
+def _density_mass_ratio(std_bound, log_norm):
+    # Density and mass both underflow far in a tail; their ratio does not.
+    is_finite = jp.isfinite(std_bound)
+    log_ratio = _normal_log_pdf(_zero_if_infinite(std_bound)) - log_norm
+    return jp.where(is_finite, jp.exp(log_ratio), 0.0)
+
+
+def _zero_if_infinite(values):
+    return jp.where(jp.isfinite(values), values, 0.0)
+
+
 def _solve_lower_triangular(chol, diff):
     batch_shape = jp.broadcast_shapes(chol.shape[:-2], diff.shape[:-1])
     chol = jp.broadcast_to(chol, batch_shape + chol.shape[-2:])
@@ -2422,10 +2433,6 @@ def _half_log_two_pi(dtype):
 
 def _normal_log_pdf(values):
     return -0.5 * jp.square(values) - _half_log_two_pi(values.dtype)
-
-
-def _normal_pdf(values):
-    return jp.exp(_normal_log_pdf(values))
 
 
 def _log_abs_sub_exp(big, small):

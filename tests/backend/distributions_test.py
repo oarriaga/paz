@@ -130,9 +130,6 @@ def test_continuous_moment_fuzz():
                 assert_moments(distribution, reference, MOMENTS)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "TruncatedNormal variance and entropy are NaN when both bounds lie "
-    "far in one tail (round 22: standardized bounds -146 and -38)"))
 def test_truncated_normal_moment_fuzz():
     for round_index in range(ROUNDS):
         key = jax.random.split(jax.random.fold_in(KEY, round_index), 8)
