@@ -3,6 +3,7 @@ import os
 os.environ.setdefault("KERAS_BACKEND", "jax")
 
 import numpy as np
+import pytest
 from scipy.spatial.transform import Rotation
 
 from paz.backend import angles
@@ -49,6 +50,37 @@ def test_compact_axis_angle_matches_scipy_rotation_vector():
     rotation = Rotation.from_rotvec(rotation_vector).as_matrix()
     axis_angle = angles.rotation_matrix_to_compact_axis_angle(rotation)
     assert np.allclose(axis_angle, rotation_vector)
+
+
+def rebuild_rotation(axis_angle):
+    return Rotation.from_rotvec(axis_angle).as_matrix()
+
+
+def build_half_turn(axis):
+    axis = np.array(axis, dtype=float) / np.linalg.norm(axis)
+    return 2.0 * np.outer(axis, axis) - np.eye(3)
+
+
+@pytest.mark.parametrize("axis", [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 2, 3]])
+def test_compact_axis_angle_recovers_half_turn(axis):
+    rotation = build_half_turn(axis)
+    axis_angle = angles.rotation_matrix_to_compact_axis_angle(rotation)
+    assert np.isclose(np.linalg.norm(axis_angle), np.pi, atol=1e-5)
+    assert np.allclose(rebuild_rotation(axis_angle), rotation, atol=1e-5)
+
+
+def test_compact_axis_angle_of_x_half_turn():
+    rotation = np.diag([1.0, -1.0, -1.0])
+    axis_angle = angles.rotation_matrix_to_compact_axis_angle(rotation)
+    assert np.allclose(np.abs(axis_angle), [np.pi, 0.0, 0.0], atol=1e-6)
+
+
+@pytest.mark.parametrize("angle", [np.pi - 1e-3, 1e-3])
+def test_compact_axis_angle_near_singular_angles(angle):
+    rotation_vector = angle * np.array([2.0, -1.0, 2.0]) / 3.0
+    rotation = rebuild_rotation(rotation_vector)
+    axis_angle = angles.rotation_matrix_to_compact_axis_angle(rotation)
+    assert np.allclose(axis_angle, rotation_vector, atol=1e-5)
 
 
 def test_to_affine_matrix_structure():
