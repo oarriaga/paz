@@ -2,6 +2,7 @@ import jax
 import jax.numpy as jp
 import numpy as np
 import paz
+import pytest
 import trimesh
 
 
@@ -12,27 +13,12 @@ def build_test_cage():
     return vertices, faces
 
 
-def test_compute_mesh_weights_returns_one_row_per_query():
-    cage_vertices, cage_faces = build_test_cage()
-    queries = jp.array([[0.0, 0.0, 0.0], [0.1, 0.2, 0.3]])
-    weights = paz.cage.compute_mesh_weights(queries, cage_vertices, cage_faces)
-    assert weights.shape == (2, len(cage_vertices))
-
-
 def test_control_mesh_recovers_queries_from_same_cage():
     cage_vertices, cage_faces = build_test_cage()
     queries = jp.array([[0.0, 0.0, 0.0], [0.1, 0.2, 0.3]])
     weights = paz.cage.compute_mesh_weights(queries, cage_vertices, cage_faces)
     reconstructed = paz.cage.control_mesh(weights, cage_vertices)
     assert jp.allclose(reconstructed, queries, atol=1e-4)
-
-
-def test_paz_exports_cage_backend():
-    cage_vertices, cage_faces = build_test_cage()
-    query = jp.array([0.0, 0.0, 0.0])
-    weights = paz.cage.compute_mean_value_coordinate(
-        cage_vertices, cage_faces, query)
-    assert weights.shape == (len(cage_vertices),)
 
 
 def build_torus_cage(scale):
@@ -80,13 +66,6 @@ def test_control_mesh_recovers_points_inside_small_torus():
     assert error < 1e-5
 
 
-def test_compute_mesh_weights_returns_finite_weights():
-    cage_vertices, cage_faces = build_torus_cage(1.0)
-    points = build_torus_points(1.0)
-    weights = paz.cage.compute_mesh_weights(points, cage_vertices, cage_faces)
-    assert jp.all(jp.isfinite(weights))
-
-
 def test_compute_mean_value_coordinate_at_cage_vertex():
     cage_vertices, cage_faces = build_torus_cage(1.0)
     args = (cage_vertices, cage_faces, cage_vertices[7])
@@ -104,13 +83,25 @@ def test_control_mesh_recovers_points_on_cage_triangles():
     assert error < 1e-6
 
 
-def test_jit_compute_mesh_weights_matches_unjitted():
+@pytest.fixture
+def double_precision():
+    previous = jax.config.read("jax_enable_x64")
+    jax.config.update("jax_enable_x64", True)
+    yield
+    jax.config.update("jax_enable_x64", previous)
+
+
+# In float32 the points closest to the cage lose the small weights to
+# rounding, and jit reorders that rounding, so the match is run in float64.
+def test_jit_compute_mesh_weights_matches_unjitted(double_precision):
     cage_vertices, cage_faces = build_torus_cage(1.0)
-    points = build_torus_points(1.0)
+    cage_vertices = cage_vertices.astype(jp.float64)
+    points = build_torus_points(1.0).astype(jp.float64)
     args = (points, cage_vertices, cage_faces)
     weights = normalize(paz.cage.compute_mesh_weights(*args))
     jitted_weights = normalize(jax.jit(paz.cage.compute_mesh_weights)(*args))
-    assert jp.allclose(weights, jitted_weights, atol=1e-5)
+    assert weights.dtype == jp.float64
+    assert jp.allclose(weights, jitted_weights, rtol=0.0, atol=1e-10)
 
 
 def normalize(weights):

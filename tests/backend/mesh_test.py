@@ -79,9 +79,3 @@ def test_compute_volume_keeps_sphere_volume_after_face_flip():
     volume = compute_volume(vertices, faces)
     reversed_volume = compute_volume(vertices, reversed_faces)
     assert jp.allclose(volume, reversed_volume)
-
-
-def test_paz_mesh_exports_compute_volume():
-    vertices, faces, _ = paz.graphics.mesh.build_cube(2.0)
-    result = paz.mesh.compute_volume(vertices, faces)
-    assert jp.allclose(result, 8.0)

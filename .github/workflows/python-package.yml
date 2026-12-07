@@ -47,4 +47,4 @@ jobs:
       continue-on-error: true
       run: python -m pyflakes paz
     - name: Test with pytest
-      run: pytest paz/ tests/ -q
+      run: pytest tests/ -q

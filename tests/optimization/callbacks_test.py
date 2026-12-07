@@ -9,7 +9,7 @@ class Metrics:
         self.values = values
 
 
-def test_build_progress_description_adds_compact_armijo_failure():
+def test_build_progress_description_lists_loss_and_metrics():
     metrics = Metrics({"depth": 0.15, "masks": 0.05})
     description = _build_progress_description(0.2, metrics)
     assert description == "loss=0.2 | depth=0.15 | masks=0.05"
