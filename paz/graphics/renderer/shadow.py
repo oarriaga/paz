@@ -64,25 +64,23 @@ def compute_shape_blockers(compiled, receiver, origins, directions):
 
 def compute_triangle_blockers(compiled, receiver, rays, face_chunk):
     triangles = compiled.triangles
-    args = triangles.vertices, triangles.faces, rays
-    result = paz.graphics.mesh.intersect_chunked(*args, face_chunk)
+    face_mask = compute_casting_faces(compiled)
+    args = triangles.vertices, triangles.faces, face_mask, rays
+    result = paz.graphics.mesh.intersect_masked(*args, face_chunk)
     hit_mask, depth, _, _, face_index = result
-    primitive = triangles.primitive_index[face_index]
-    hit_mask = jp.logical_and(hit_mask, compiled.triangle_mask[primitive])
     hit_mask = jp.logical_and(hit_mask, face_index != receiver.faces)
     hit_mask = jp.logical_and(hit_mask, depth > TRIANGLE_SELF_HIT_EPSILON)
-    hit_mask = hide_non_casting_triangles(compiled, hit_mask, primitive)
     depth = jp.where(hit_mask, depth, paz.graphics.FARAWAY)
     return jp.expand_dims(hit_mask, 0), jp.expand_dims(depth, 0)
 
 
-def hide_non_casting_triangles(compiled, hit_mask, primitive):
+def compute_casting_faces(compiled):
     if compiled.triangle_shadow_mask is None:
-        casting = hit_mask
+        casting = compiled.triangle_mask
     else:
-        casting = compiled.triangle_shadow_mask[primitive]
-        casting = jp.logical_and(hit_mask, casting)
-    return casting
+        shadow_mask = compiled.triangle_shadow_mask
+        casting = jp.logical_and(compiled.triangle_mask, shadow_mask)
+    return casting[compiled.triangles.primitive_index]
 
 
 def compute_shadow_ray_origins(points, normals):
