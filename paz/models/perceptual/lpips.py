@@ -22,17 +22,44 @@ Convolution = namedtuple("Convolution", "filters size stride padding")
 Pooling = namedtuple("Pooling", "size stride padding")
 
 
-def LPIPS(model):
-    """Builds the LPIPS distance of Zhang et al. 2018 for image pairs.
-
-    # Arguments
-        model: `LPIPSAlexNet()` or `LPIPSVGG16()`.
+def LPIPSAlexNet(weights="pretrained"):
+    """Builds the LPIPS distance of Zhang et al. 2018 with AlexNet features.
 
     # Returns
         Jitted function `(image_0, image_1) -> distances`. Images are
-        `(N, H, W, 3)` float RGB in `[0, 1]`; distances are `(N,)`. It is
-        differentiable. The distance depends on the image resolution.
+        `(N, H, W, 3)` float RGB in `[0, 1]` with at least 31 pixels per
+        side; distances are `(N,)`. It is differentiable. The distance
+        depends on the image resolution.
     """
+    return build_distance(LPIPSAlexNetModel(weights))
+
+
+def LPIPSVGG16(weights="pretrained"):
+    """Same as `LPIPSAlexNet` with VGG16 features and 16 pixels per side."""
+    return build_distance(LPIPSVGG16Model(weights))
+
+
+def MaskedLPIPSAlexNet(weights="pretrained"):
+    """Builds an AlexNet LPIPS distance averaged inside a mask.
+
+    Each feature is weighted by the fraction of the pixels it sees that lie
+    inside the mask. A feature near the mask edge still sees outside
+    pixels, and a small mask covers few features at the deep levels.
+
+    # Returns
+        Jitted function `(image_0, image_1, mask) -> distances`. Images are
+        as in `LPIPSAlexNet` and the mask is `(N, H, W)`. An empty mask
+        gives `nan`.
+    """
+    return build_masked_distance(LPIPSAlexNetModel(weights))
+
+
+def MaskedLPIPSVGG16(weights="pretrained"):
+    """Same as `MaskedLPIPSAlexNet` with VGG16 features."""
+    return build_masked_distance(LPIPSVGG16Model(weights))
+
+
+def build_distance(model):
     def compute(image_0, image_1):
         mask = jp.ones(image_0.shape[:3])
         return compute_distance(model, image_0, image_1, mask)
@@ -40,21 +67,7 @@ def LPIPS(model):
     return jax.jit(compute)
 
 
-def MaskedLPIPS(model):
-    """Builds an LPIPS distance averaged inside a mask.
-
-    Each feature is weighted by the fraction of the pixels it sees that lie
-    inside the mask. A feature near the mask edge still sees outside
-    pixels, and a small mask covers few features at the deep levels.
-
-    # Arguments
-        model: `LPIPSAlexNet()` or `LPIPSVGG16()`.
-
-    # Returns
-        Jitted function `(image_0, image_1, mask) -> distances`. Images are
-        `(N, H, W, 3)` float RGB in `[0, 1]`, mask is `(N, H, W)` and
-        distances are `(N,)`. An empty mask gives `nan`.
-    """
+def build_masked_distance(model):
     def compute(image_0, image_1, mask):
         return compute_distance(model, image_0, image_1, mask)
 
@@ -73,8 +86,7 @@ def weighted_mean(distance, weight):
     return total / jp.sum(weight, axis=(1, 2, 3))
 
 
-def LPIPSAlexNet(weights="pretrained", name="lpips_alex"):
-    """LPIPS v0.1 with AlexNet features. Images need 31 pixels per side."""
+def LPIPSAlexNetModel(weights="pretrained", name="lpips_alex"):
     # Each inner list ends at the ReLU whose features LPIPS compares.
     levels = [
         [Convolution(64, 11, 4, 2)],
@@ -88,8 +100,7 @@ def LPIPSAlexNet(weights="pretrained", name="lpips_alex"):
     return model
 
 
-def LPIPSVGG16(weights="pretrained", name="lpips_vgg"):
-    """LPIPS v0.1 with VGG16 features. Images need 16 pixels per side."""
+def LPIPSVGG16Model(weights="pretrained", name="lpips_vgg"):
     pooling = Pooling(2, 2, 0)
     levels = [
         [Convolution(64, 3, 1, 1)] * 2,

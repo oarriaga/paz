@@ -8,11 +8,11 @@ Needs `torch`, `torchvision` and `lpips==0.1.4`:
 import lpips
 import numpy as np
 
-from paz.models.perceptual.lpips import LPIPSAlexNet, LPIPSVGG16
+from paz.models.perceptual.lpips import LPIPSAlexNetModel, LPIPSVGG16Model
 
 def port_weights(network):
     state = lpips.LPIPS(net=network).state_dict()
-    builders = {"alex": LPIPSAlexNet, "vgg": LPIPSVGG16}
+    builders = {"alex": LPIPSAlexNetModel, "vgg": LPIPSVGG16Model}
     model = builders[network](weights=None)
     kernels = [to_keras(state[key]) for key in find_keys(state, ".weight")]
     biases = [state[key].numpy() for key in find_keys(state, ".bias")]
