@@ -35,7 +35,13 @@ def LPIPSAlexNet(weights="pretrained"):
 
 
 def LPIPSVGG16(weights="pretrained"):
-    """Same as `LPIPSAlexNet` with VGG16 features and 16 pixels per side."""
+    """Same as `LPIPSAlexNet` with VGG16 features and 16 pixels per side.
+
+    On GPU the first call at 480x640 takes about 20 seconds and 16 GiB,
+    because XLA searches for the fastest convolution. Setting
+    `XLA_FLAGS=--xla_gpu_autotune_level=0` avoids both, but each call then
+    takes about a second.
+    """
     return build_distance(LPIPSVGG16Model(weights))
 
 
@@ -77,6 +83,8 @@ def build_masked_distance(model):
 def compute_distance(model, image_0, image_1, mask):
     mask = jp.asarray(mask, "float32")[..., None]
     distances, weights = model([image_0, image_1, mask])
+    if 0 in distances[-1].shape[1:3]:
+        raise ValueError("Images are too small for the network")
     levels = zip(distances, weights)
     return sum(weighted_mean(distance, weight) for distance, weight in levels)
 

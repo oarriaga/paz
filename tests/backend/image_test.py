@@ -207,3 +207,48 @@ def test_PSNR_and_SSIM_gradients_are_finite():
     for compute in (paz.image.compute_PSNR, paz.image.compute_SSIM):
         gradient = jax.grad(compute, argnums=1)(image_0, image_1)
         assert np.all(np.isfinite(gradient))
+
+
+def test_PSNR_and_SSIM_of_uint8_images_match_float():
+    image_0, image_1 = make_image_pair((64, 48, 3))
+    image_0, image_1 = np.round(255 * image_0), np.round(255 * image_1)
+    args = (image_0.astype("uint8"), image_1.astype("uint8"), 255)
+    for compute in (paz.image.compute_PSNR, paz.image.compute_SSIM):
+        assert np.isclose(compute(*args), compute(image_0, image_1, 255))
+
+
+def test_SSIM_map_of_near_identical_images_is_at_most_one():
+    image_0, _ = make_image_pair((64, 64, 3))
+    SSIM_map = paz.image.compute_SSIM_map(image_0, image_0 + 1e-4)
+    assert np.max(SSIM_map) <= 1.0 + 5e-7
+
+
+def test_SSIM_gradient_of_flat_images_is_finite():
+    image_0, image_1 = jp.full((16, 16, 3), 0.5), jp.full((16, 16, 3), 0.25)
+    gradient = jax.grad(paz.image.compute_SSIM, argnums=1)(image_0, image_1)
+    assert np.all(np.isfinite(gradient))
+
+
+def test_SSIM_gradient_matches_finite_difference():
+    image_0, image_1 = make_image_pair((32, 32, 3))
+    direction = make_image_pair((32, 32, 3), seed=1)[0] - 0.5
+    gradient = jax.grad(paz.image.compute_SSIM, argnums=1)(image_0, image_1)
+    upper = paz.image.compute_SSIM(image_0, image_1 + 0.01 * direction)
+    lower = paz.image.compute_SSIM(image_0, image_1 - 0.01 * direction)
+    slope = (upper - lower) / 0.02
+    assert np.isclose(np.sum(gradient * direction), slope, rtol=1e-2)
+
+
+def test_SSIM_of_small_image_raises():
+    image = jp.zeros((10, 32, 3))
+    with pytest.raises(ValueError):
+        paz.image.compute_SSIM(image, image)
+
+
+def test_PSNR_and_SSIM_compile_once():
+    image_0, image_1 = make_image_pair((2, 32, 32, 3))
+    for compute in (paz.image.compute_PSNR, paz.image.compute_SSIM):
+        jitted = jax.jit(compute)
+        jitted(image_0, image_1)
+        jitted(image_1, image_0)
+        assert jitted._cache_size() == 1
