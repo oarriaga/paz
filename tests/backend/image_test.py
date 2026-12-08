@@ -3,6 +3,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import pytest
 import jax
 import jax.numpy as jp
 
@@ -134,3 +135,72 @@ def test_place_in_canvas_fills_uncovered():
     canvas = paz.image.place_in_canvas(*args)
     assert jp.allclose(canvas[-1, -1], fill, atol=1e-4)
     assert jp.allclose(canvas[0, 0], jp.full(3, 200.0), atol=1e-4)
+
+
+def make_image_pair(shape, seed=0):
+    random = np.random.RandomState(seed)
+    image_0 = random.uniform(0, 1, shape).astype("float32")
+    noise = random.normal(0, 1, shape).astype("float32")
+    return image_0, np.clip(image_0 + 0.1 * noise, 0, 1)
+
+
+def test_PSNR_of_identical_images_is_infinite():
+    image, _ = make_image_pair((2, 32, 32, 3))
+    assert np.all(np.isposinf(paz.image.compute_PSNR(image, image)))
+
+
+def test_PSNR_of_constant_offset():
+    image = jp.full((32, 32, 3), 0.25)
+    PSNR = paz.image.compute_PSNR(image, image + 0.1)
+    assert np.isclose(PSNR, -20 * np.log10(0.1), atol=1e-3)
+
+
+def test_SSIM_of_identical_images_is_one():
+    image, _ = make_image_pair((2, 32, 32, 3))
+    assert np.allclose(paz.image.compute_SSIM(image, image), 1.0, atol=1e-6)
+
+
+# Reference values from `dm_pix.ssim(image_0, image_1)`, dm_pix 0.4.4.
+@pytest.mark.parametrize("shape, reference", [
+    ((2, 64, 64, 3), [0.9451060891151428, 0.9467833638191223]),
+    ((2, 100, 77, 3), [0.9461135268211365, 0.9461507797241211]),
+])
+def test_SSIM_matches_dm_pix(shape, reference):
+    SSIM = paz.image.compute_SSIM(*make_image_pair(shape))
+    assert np.allclose(SSIM, reference, atol=1e-5)
+
+
+def test_metrics_of_single_image_match_batch():
+    image_0, image_1 = make_image_pair((2, 64, 48, 3))
+    for compute in (paz.image.compute_PSNR, paz.image.compute_SSIM):
+        batch = compute(image_0, image_1)
+        single = compute(image_0[0], image_1[0])
+        assert np.isclose(batch[0], single, rtol=1e-5)
+
+
+def test_masked_metrics_with_full_mask_match_unmasked():
+    image_0, image_1 = make_image_pair((2, 64, 48, 3))
+    mask = np.ones((2, 64, 48), dtype=bool)
+    PSNR = paz.image.compute_masked_PSNR(image_0, image_1, mask)
+    SSIM = paz.image.compute_masked_SSIM(image_0, image_1, mask)
+    assert np.allclose(PSNR, paz.image.compute_PSNR(image_0, image_1))
+    assert np.allclose(SSIM, paz.image.compute_SSIM(image_0, image_1))
+
+
+def test_masked_metrics_ignore_pixels_outside_mask():
+    image_0, image_1 = make_image_pair((64, 64, 3))
+    mask = np.zeros((64, 64), "float32")
+    mask[:, :20] = 1.0
+    changed = image_1.copy()
+    changed[:, 40:] = 0.0
+    metrics = (paz.image.compute_masked_PSNR, paz.image.compute_masked_SSIM)
+    for compute in metrics:
+        value = compute(image_0, image_1, mask)
+        assert np.isclose(value, compute(image_0, changed, mask))
+
+
+def test_PSNR_and_SSIM_gradients_are_finite():
+    image_0, image_1 = make_image_pair((32, 32, 3))
+    for compute in (paz.image.compute_PSNR, paz.image.compute_SSIM):
+        gradient = jax.grad(compute, argnums=1)(image_0, image_1)
+        assert np.all(np.isfinite(gradient))

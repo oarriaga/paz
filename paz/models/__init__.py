@@ -60,6 +60,10 @@ from .foundation.gear_wbc.pretrained import GearWBC
 from .feature.xfeat.model import XFeatModel
 from .feature.xfeat.model import XFeat
 from .feature.lightglue.model import LighterGlue
+from .perceptual import LPIPS
+from .perceptual import MaskedLPIPS
+from .perceptual import LPIPSAlexNet
+from .perceptual import LPIPSVGG16
 from .foundation.sam2 import SAMHieraTiny2
 from .foundation.sam2 import SAMHieraSmall2
 from .foundation.sam2 import SAMHieraBasePlus2

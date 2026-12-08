@@ -852,3 +852,68 @@ def resize_with_aspect_ratio(image, H, W, method="linear", antialias=False):
     pad_bottom = H - H_now
     pad_right = W - W_now
     return pad(resized_image, 0, pad_bottom, 0, pad_right, "constant", 0)
+
+
+def compute_PSNR(image_0, image_1, max_value=1.0):
+    """Peak signal-to-noise ratio in decibels of `(..., H, W, C)` images."""
+    squared_error = jp.mean((image_0 - image_1) ** 2, axis=-1)
+    return to_decibels(jp.mean(squared_error, axis=(-2, -1)), max_value)
+
+
+def compute_masked_PSNR(image_0, image_1, mask, max_value=1.0):
+    """PSNR over the pixels of a `(..., H, W)` mask."""
+    squared_error = jp.mean((image_0 - image_1) ** 2, axis=-1)
+    return to_decibels(masked_mean(squared_error, mask), max_value)
+
+
+def to_decibels(mean_squared_error, max_value):
+    return 10.0 * jp.log10(max_value**2 / mean_squared_error)
+
+
+def compute_SSIM(image_0, image_1, max_value=1.0):
+    """Mean structural similarity of `(..., H, W, C)` images.
+
+    Uses the 11 pixel Gaussian window of Wang et al. 2004 without padding,
+    so the images need at least 11 pixels per side.
+    """
+    SSIM_map = compute_SSIM_map(image_0, image_1, max_value)
+    return jp.mean(SSIM_map, axis=(-3, -2, -1))
+
+
+def compute_masked_SSIM(image_0, image_1, mask, max_value=1.0):
+    """Mean SSIM over the windows centered on a `(..., H, W)` mask."""
+    SSIM_map = compute_SSIM_map(image_0, image_1, max_value)
+    centers = mask[..., 5:-5, 5:-5]
+    return masked_mean(jp.mean(SSIM_map, axis=-1), centers)
+
+
+def compute_SSIM_map(image_0, image_1, max_value=1.0):
+    """SSIM of every 11 pixel window, shape `(..., H - 10, W - 10, C)`."""
+    mean_0, mean_1 = blur_valid(image_0), blur_valid(image_1)
+    variance_0 = blur_valid(image_0**2) - mean_0**2
+    variance_1 = blur_valid(image_1**2) - mean_1**2
+    covariance = blur_valid(image_0 * image_1) - mean_0 * mean_1
+    c_1, c_2 = (0.01 * max_value) ** 2, (0.03 * max_value) ** 2
+    luminance = (2 * mean_0 * mean_1 + c_1) / (mean_0**2 + mean_1**2 + c_1)
+    structure = (2 * covariance + c_2) / (variance_0 + variance_1 + c_2)
+    return luminance * structure
+
+
+def blur_valid(image, size=11, sigma=1.5):
+    offsets = jp.arange(size) - size // 2
+    kernel = jp.exp(-0.5 * (offsets / sigma) ** 2)
+    kernel = kernel / jp.sum(kernel)
+    return filter_valid(filter_valid(image, kernel, -3), kernel, -2)
+
+
+def filter_valid(x, kernel, axis):
+    size = x.shape[axis] - len(kernel) + 1
+    filtered = 0.0
+    for arg, weight in enumerate(kernel):
+        shifted = lax.slice_in_dim(x, arg, arg + size, axis=axis)
+        filtered = filtered + weight * shifted
+    return filtered
+
+
+def masked_mean(values, mask):
+    return jp.sum(values * mask, axis=(-2, -1)) / jp.sum(mask, axis=(-2, -1))
