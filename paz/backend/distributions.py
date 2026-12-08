@@ -524,6 +524,16 @@ _TruncatedNormalBase = namedtuple(
 
 
 class TruncatedNormal(_TruncatedNormalBase, Distribution):
+    """Normal distribution with `loc` and `scale` truncated to `[low, high]`.
+
+    # Notes
+        Widths and distances from `loc` are in units of `scale`. In float32,
+        `variance` and `stddev` lose accuracy for intervals narrower than
+        about 0.1 and can be negative below about 0.01. `variance` loses
+        accuracy when both bounds lie beyond about 8 on one side, and it and
+        `entropy` are not finite beyond about 13. Float64 moves these limits
+        to 1e-3 and 1e-5, and to 20 and 38. `log_prob` is unaffected.
+    """
     __slots__ = ()
 
     @property
@@ -576,12 +586,9 @@ class TruncatedNormal(_TruncatedNormalBase, Distribution):
         std_low, std_high = _standardized_bounds(
             self.loc, self.scale, self.low, self.high
         )
-        log_pdf_low = _normal_log_pdf(std_low)
-        log_pdf_high = _normal_log_pdf(std_high)
-        log_diff = _log_abs_sub_exp(log_pdf_low, log_pdf_high)
-        sign = jp.where(log_pdf_low >= log_pdf_high, 1.0, -1.0)
         log_norm = normal_log_cdf_difference(std_high, std_low)
-        mean = self.loc + self.scale * sign * jp.exp(log_diff - log_norm)
+        offset = _standardized_mean(std_low, std_high, log_norm)
+        mean = self.loc + self.scale * offset
         return _fill(mean, self.batch_shape, self.dtype)
 
     def mode(self):
@@ -595,11 +602,8 @@ class TruncatedNormal(_TruncatedNormalBase, Distribution):
         )
         log_norm = normal_log_cdf_difference(std_high, std_low)
         norm = jp.exp(log_norm)
-        weighted = std_low * _normal_pdf(std_low)
-        weighted = weighted - std_high * _normal_pdf(std_high)
-        log_diff = _log_abs_sub_exp(
-            _normal_log_pdf(std_low), _normal_log_pdf(std_high)
-        )
+        weighted = _weighted_pdf_difference(std_low, std_high)
+        log_diff = _log_abs_pdf_difference(std_low, std_high)
         variance = jp.square(self.scale) * (
             1.0 + weighted / norm - jp.exp(2.0 * (log_diff - log_norm))
         )
@@ -613,8 +617,7 @@ class TruncatedNormal(_TruncatedNormalBase, Distribution):
             self.loc, self.scale, self.low, self.high
         )
         log_norm = normal_log_cdf_difference(std_high, std_low)
-        weighted = std_low * _normal_pdf(std_low)
-        weighted = weighted - std_high * _normal_pdf(std_high)
+        weighted = _weighted_pdf_difference(std_low, std_high)
         entropy = 0.5 * (1.0 + jp.log(2.0) + LOG_PI) + jp.log(self.scale)
         entropy = entropy + log_norm + 0.5 * weighted / jp.exp(log_norm)
         return _fill(entropy, self.batch_shape, self.dtype)
@@ -2339,7 +2342,54 @@ def _require_seed(seed):
 
 def _standardized_bounds(loc, scale, low, high):
     low, high = jp.asarray(low), jp.asarray(high)
-    return (low - loc) / scale, (high - loc) / scale
+    return _standardize(low, loc, scale), _standardize(high, loc, scale)
+
+
+# An infinite bound is standardized through a finite stand-in, so that its
+# infinite derivative never meets a zero cotangent and turns into NaN.
+def _standardize(bound, loc, scale):
+    is_finite = jp.isfinite(bound)
+    safe_bound = jp.where(is_finite, bound, jp.zeros_like(bound))
+    standardized = (safe_bound - loc) / scale
+    return jp.where(is_finite, standardized, jax.lax.stop_gradient(bound))
+
+
+def _standardized_mean(std_low, std_high, log_norm):
+    log_pdf_low = _normal_log_pdf(std_low)
+    log_pdf_high = _normal_log_pdf(std_high)
+    sign = jp.where(log_pdf_low >= log_pdf_high, 1.0, -1.0)
+    log_diff = _log_abs_pdf_difference(std_low, std_high)
+    offset = sign * jp.exp(log_diff - log_norm)
+    args = (log_pdf_low, log_pdf_high, log_norm)
+    is_equal = log_pdf_low == log_pdf_high
+    return jp.where(is_equal, _equal_density_offset(*args), offset)
+
+
+# The offset is zero here, but its log-space form has a NaN gradient. The
+# log-density difference is also zero and, scaled by density over mass,
+# has the derivative of the offset.
+def _equal_density_offset(log_pdf_low, log_pdf_high, log_norm):
+    is_equal = log_pdf_low == log_pdf_high
+    difference = jp.where(is_equal, log_pdf_low - log_pdf_high, 0.0)
+    ratio = jp.exp(jp.where(is_equal, log_pdf_low - log_norm, 0.0))
+    return multiply_no_nan(difference, ratio)
+
+
+# Equal densities give the log of zero, whose gradient is NaN.
+def _log_abs_pdf_difference(std_low, std_high):
+    log_pdf_low = _normal_log_pdf(std_low)
+    log_pdf_high = _normal_log_pdf(std_high)
+    big = jp.maximum(log_pdf_low, log_pdf_high)
+    small = jp.minimum(log_pdf_low, log_pdf_high)
+    is_equal = small == big
+    safe_small = jp.where(is_equal, big - 1.0, small)
+    log_diff = logsum_expbig_minus_expsmall(big, safe_small)
+    return jp.where(is_equal, -jp.inf, log_diff)
+
+
+def _weighted_pdf_difference(std_low, std_high):
+    weighted_low = multiply_no_nan(std_low, _normal_pdf(std_low))
+    return weighted_low - multiply_no_nan(std_high, _normal_pdf(std_high))
 
 
 def _solve_lower_triangular(chol, diff):
@@ -2426,12 +2476,6 @@ def _normal_log_pdf(values):
 
 def _normal_pdf(values):
     return jp.exp(_normal_log_pdf(values))
-
-
-def _log_abs_sub_exp(big, small):
-    high = jp.maximum(big, small)
-    low = jp.minimum(big, small)
-    return logsum_expbig_minus_expsmall(high, low)
 
 
 def _log1p_square(values):

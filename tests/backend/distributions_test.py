@@ -770,6 +770,94 @@ def test_truncated_normal_samples_the_upper_tail_in_single_precision():
     assert jp.isclose(samples.mean(), expected_mean, atol=0.02)
 
 
+# Reference values in the TruncatedNormal tests below were computed offline
+# with mpmath at 50 digits.
+def test_truncated_normal_log_prob_gradients_with_infinite_bounds():
+    upper_gradients = (0.012567638080490605, -0.1375676380804906)
+    cases = [
+        ((0.5, 0.0, 1.0, 0.0, jp.inf), (-0.29788456080286536, -0.75)),
+        ((0.0, 3.0, 2.0, -jp.inf, 1.0), upper_gradients),
+        ((0.3, 0.0, 1.0, -jp.inf, jp.inf), (0.3, -0.91)),
+    ]
+    for parameters, expected in cases:
+        gradients = compute_log_prob_gradients(*parameters)
+        assert_close(jp.array(gradients[:2]), expected, rtol=1e-12)
+        assert_infinite_bound_gradients_are_zero(parameters[1:], gradients)
+
+
+def compute_log_prob_gradients(value, loc, scale, low, high):
+    def log_prob(loc, scale, low, high):
+        return D.TruncatedNormal(loc, scale, low, high).log_prob(value)
+
+    return jax.grad(log_prob, argnums=(0, 1, 2, 3))(loc, scale, low, high)
+
+
+def assert_infinite_bound_gradients_are_zero(parameters, gradients):
+    for parameter, gradient in zip(parameters[2:], gradients[2:]):
+        if not jp.isfinite(parameter):
+            assert gradient == 0.0
+
+
+def test_truncated_normal_moments_with_infinite_bounds():
+    variance, entropy = 1.6857266563615902, 1.5183717169780855
+    cases = [
+        ((0.5, 2.0, 0.0, jp.inf), (variance, entropy)),
+        ((0.5, 2.0, -jp.inf, 1.0), (variance, entropy)),
+        ((0.5, 2.0, -jp.inf, jp.inf), (4.0, 2.1120857137646181)),
+    ]
+    for parameters, expected in cases:
+        truncated = D.TruncatedNormal(*parameters)
+        actual = jp.array([truncated.variance(), truncated.entropy()])
+        assert_close(actual, expected)
+    assert D.TruncatedNormal(0.5, 2.0, -jp.inf, jp.inf).mean() == 0.5
+
+
+def test_truncated_normal_moment_gradients_with_infinite_bounds():
+    bounds = [(0.0, jp.inf), (-jp.inf, 1.0), (-jp.inf, jp.inf)]
+    for low, high in bounds:
+        parameters = (0.5, 2.0, low, high)
+        for method in ["mean", "variance", "entropy"]:
+            gradients = compute_moment_gradients(method, *parameters)
+            assert jp.all(jp.isfinite(jp.array(gradients)))
+            assert_infinite_bound_gradients_are_zero(parameters, gradients)
+    gradients = compute_moment_gradients("mean", 0.5, 2.0, -jp.inf, jp.inf)
+    assert_close(jp.array(gradients[:2]), (1.0, 0.0))
+
+
+def compute_moment_gradients(method, loc, scale, low, high):
+    def moment(loc, scale, low, high):
+        truncated = D.TruncatedNormal(loc, scale, low, high)
+        return getattr(truncated, method)()
+
+    return jax.grad(moment, argnums=(0, 1, 2, 3))(loc, scale, low, high)
+
+
+def test_truncated_normal_mean_gradient_on_a_symmetric_interval():
+    gradients = compute_moment_gradients("mean", 0.0, 1.0, -1.0, 1.0)
+    assert_close(gradients[0], 0.29112509477279321, rtol=1e-12)
+    assert_close(gradients[1], 0.0)
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "In float32 the TruncatedNormal variance of an interval much narrower "
+    "than the scale cancels catastrophically and can be negative"))
+def test_truncated_normal_variance_of_a_narrow_interval_in_float32():
+    f = lambda value: jp.asarray(value, jp.float32)
+    truncated = D.TruncatedNormal(f(0.0), f(1.0), f(0.5), f(0.501))
+    assert jp.isclose(truncated.variance(), 8.3333329511804805e-8, rtol=1e-2)
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "In float32 the TruncatedNormal variance and entropy are NaN when both "
+    "bounds lie beyond about 13 standard deviations on one side"))
+def test_truncated_normal_far_tail_moments_in_float32():
+    f = lambda value: jp.asarray(value, jp.float32)
+    truncated = D.TruncatedNormal(f(0.0), f(1.0), f(14.0), f(15.0))
+    actual = jp.array([truncated.variance(), truncated.entropy()])
+    expected = jp.array([0.0049516995297190642, -1.6490797501694791])
+    assert jp.allclose(actual, expected, rtol=1e-2)
+
+
 def test_exponential_has_no_mass_below_zero():
     exponential = D.Exponential(1.7)
     values = jp.array([-1.0, -0.1])
