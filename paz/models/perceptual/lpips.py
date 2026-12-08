@@ -1,3 +1,14 @@
+"""Learned Perceptual Image Patch Similarity (LPIPS), version 0.1.
+
+Reference: Zhang, Isola, Efros, Shechtman and Wang, "The Unreasonable
+Effectiveness of Deep Features as a Perceptual Metric", CVPR 2018.
+
+The weights are converted with `port_weights.py` from `lpips==0.1.4`,
+https://github.com/richzhang/PerceptualSimilarity, released under the
+BSD-2-Clause license, Copyright (c) 2018 Richard Zhang, Phillip Isola,
+Alexei A. Efros, Eli Shechtman, Oliver Wang. The AlexNet and VGG16 features
+are the torchvision weights trained on ImageNet.
+"""
 from collections import namedtuple
 
 import jax
