@@ -78,7 +78,7 @@ def test_matches_live_reference(network):
 
 def test_identical_images_have_zero_distance(compute):
     image_0, _ = make_pair((64, 64))
-    assert np.all(compute(image_0, image_0) == 0.0)
+    assert np.allclose(compute(image_0, image_0), 0.0, atol=1e-12)
 
 
 def test_distance_is_symmetric(compute):

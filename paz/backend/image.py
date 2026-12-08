@@ -855,15 +855,24 @@ def resize_with_aspect_ratio(image, H, W, method="linear", antialias=False):
 
 
 def compute_PSNR(image_0, image_1, max_value=1.0):
-    """PSNR in decibels of float `(..., H, W, C)` images."""
-    squared_error = jp.mean((image_0 - image_1) ** 2, axis=-1)
+    """PSNR in decibels of `(..., H, W, C)` images in `[0, max_value]`."""
+    squared_error = compute_squared_error(image_0, image_1)
     return to_decibels(jp.mean(squared_error, axis=(-2, -1)), max_value)
 
 
 def compute_masked_PSNR(image_0, image_1, mask, max_value=1.0):
     """PSNR over the pixels of a non-empty `(..., H, W)` mask."""
-    squared_error = jp.mean((image_0 - image_1) ** 2, axis=-1)
+    squared_error = compute_squared_error(image_0, image_1)
     return to_decibels(masked_mean(squared_error, mask), max_value)
+
+
+def compute_squared_error(image_0, image_1):
+    difference = to_float(image_0) - to_float(image_1)
+    return jp.mean(difference**2, axis=-1)
+
+
+def to_float(image):
+    return paz.cast(image, jp.result_type(image, jp.float32))
 
 
 def to_decibels(mean_squared_error, max_value):
@@ -871,8 +880,9 @@ def to_decibels(mean_squared_error, max_value):
 
 
 def compute_SSIM(image_0, image_1, max_value=1.0):
-    """Mean structural similarity of float `(..., H, W, C)` images.
+    """Mean structural similarity of `(..., H, W, C)` images.
 
+    Images lie in `[0, max_value]`, so uint8 images need `max_value=255`.
     Uses the 11 pixel Gaussian window of Wang et al. 2004 without padding,
     so the images need at least 11 pixels per side.
     """
@@ -893,25 +903,45 @@ def compute_masked_SSIM(image_0, image_1, mask, max_value=1.0):
 
 def compute_SSIM_map(image_0, image_1, max_value=1.0):
     """SSIM of every 11 pixel window, shape `(..., H - 10, W - 10, C)`."""
+    image_0, image_1 = to_float(image_0), to_float(image_1)
+    # Variances of centered images lose fewer float32 digits.
+    center_0, center_1 = compute_center(image_0), compute_center(image_1)
+    image_0, image_1 = image_0 - center_0, image_1 - center_1
     mean_0, mean_1 = blur_valid(image_0), blur_valid(image_1)
-    variance_0 = blur_valid(image_0**2) - mean_0**2
-    variance_1 = blur_valid(image_1**2) - mean_1**2
-    covariance = blur_valid(image_0 * image_1) - mean_0 * mean_1
     c_1, c_2 = (0.01 * max_value) ** 2, (0.03 * max_value) ** 2
+    structure = compute_structure(image_0, image_1, mean_0, mean_1, c_2)
+    mean_0, mean_1 = mean_0 + center_0, mean_1 + center_1
     luminance = (2 * mean_0 * mean_1 + c_1) / (mean_0**2 + mean_1**2 + c_1)
-    structure = (2 * covariance + c_2) / (variance_0 + variance_1 + c_2)
     return luminance * structure
 
 
+def compute_center(image):
+    # SSIM does not depend on the center, so its gradient is zero.
+    center = jp.mean(image, axis=(-3, -2), keepdims=True)
+    return lax.stop_gradient(center)
+
+
+def compute_structure(image_0, image_1, mean_0, mean_1, c_2):
+    variance_0 = blur_valid(image_0**2) - mean_0**2
+    variance_1 = blur_valid(image_1**2) - mean_1**2
+    covariance = blur_valid(image_0 * image_1) - mean_0 * mean_1
+    # Rounding can break this bound and give an SSIM above one.
+    covariance = jp.minimum(covariance, (variance_0 + variance_1) / 2)
+    return (2 * covariance + c_2) / (variance_0 + variance_1 + c_2)
+
+
 def blur_valid(image, size=11, sigma=1.5):
-    offsets = jp.arange(size) - size // 2
-    kernel = jp.exp(-0.5 * (offsets / sigma) ** 2)
-    kernel = kernel / jp.sum(kernel)
+    # Python float weights compile ten times faster on GPU than traced ones.
+    offsets = np.arange(size) - size // 2
+    kernel = np.exp(-0.5 * (offsets / sigma) ** 2)
+    kernel = (kernel / np.sum(kernel)).tolist()
     return filter_valid(filter_valid(image, kernel, -3), kernel, -2)
 
 
 def filter_valid(x, kernel, axis):
     size = x.shape[axis] - len(kernel) + 1
+    if size < 1:
+        raise ValueError(f"Image has fewer than {len(kernel)} pixels per side")
     filtered = 0.0
     for arg, weight in enumerate(kernel):
         shifted = lax.slice_in_dim(x, arg, arg + size, axis=axis)
