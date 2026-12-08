@@ -531,8 +531,9 @@ class TruncatedNormal(_TruncatedNormalBase, Distribution):
         `variance` and `stddev` lose accuracy for intervals narrower than
         about 0.1 and can be negative below about 0.01. `variance` loses
         accuracy when both bounds lie beyond about 8 on one side, and it and
-        `entropy` are not finite beyond about 13. Float64 moves these limits
-        to 1e-3 and 1e-5, and to 20 and 38. `log_prob` is unaffected.
+        `entropy` are not finite beyond about 13. In float64 the narrow
+        limit is about 1e-4 and the far limit about 38. `log_prob` is
+        unaffected.
     """
     __slots__ = ()
 
