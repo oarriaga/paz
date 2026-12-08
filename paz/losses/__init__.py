@@ -18,3 +18,4 @@ from paz.losses.standard import masked_mse
 from paz.losses.standard import soft_box_barrier
 from paz.losses.standard import half_quadratic
 from paz.losses.standard import weight
+from paz.losses.perceptual import ssim
