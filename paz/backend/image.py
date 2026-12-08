@@ -855,13 +855,13 @@ def resize_with_aspect_ratio(image, H, W, method="linear", antialias=False):
 
 
 def compute_PSNR(image_0, image_1, max_value=1.0):
-    """Peak signal-to-noise ratio in decibels of `(..., H, W, C)` images."""
+    """PSNR in decibels of float `(..., H, W, C)` images."""
     squared_error = jp.mean((image_0 - image_1) ** 2, axis=-1)
     return to_decibels(jp.mean(squared_error, axis=(-2, -1)), max_value)
 
 
 def compute_masked_PSNR(image_0, image_1, mask, max_value=1.0):
-    """PSNR over the pixels of a `(..., H, W)` mask."""
+    """PSNR over the pixels of a non-empty `(..., H, W)` mask."""
     squared_error = jp.mean((image_0 - image_1) ** 2, axis=-1)
     return to_decibels(masked_mean(squared_error, mask), max_value)
 
@@ -871,7 +871,7 @@ def to_decibels(mean_squared_error, max_value):
 
 
 def compute_SSIM(image_0, image_1, max_value=1.0):
-    """Mean structural similarity of `(..., H, W, C)` images.
+    """Mean structural similarity of float `(..., H, W, C)` images.
 
     Uses the 11 pixel Gaussian window of Wang et al. 2004 without padding,
     so the images need at least 11 pixels per side.
@@ -881,7 +881,11 @@ def compute_SSIM(image_0, image_1, max_value=1.0):
 
 
 def compute_masked_SSIM(image_0, image_1, mask, max_value=1.0):
-    """Mean SSIM over the windows centered on a `(..., H, W)` mask."""
+    """Mean SSIM over the windows centered on a `(..., H, W)` mask.
+
+    Windows are not centered on the 5 border pixels, so a mask that only
+    covers the border gives `nan`.
+    """
     SSIM_map = compute_SSIM_map(image_0, image_1, max_value)
     centers = mask[..., 5:-5, 5:-5]
     return masked_mean(jp.mean(SSIM_map, axis=-1), centers)

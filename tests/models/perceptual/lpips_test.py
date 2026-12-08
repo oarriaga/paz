@@ -19,6 +19,7 @@ from paz.models import LPIPS, MaskedLPIPS, LPIPSAlexNet, LPIPSVGG16
 # Reduced-precision float32 matmuls on GPU drift past the tolerances below.
 jax.config.update("jax_default_matmul_precision", "highest")
 
+NO_REFERENCE = os.environ.get("LPIPS_REFERENCE") != "1"
 BUILDERS = {"alex": LPIPSAlexNet, "vgg": LPIPSVGG16}
 REFERENCES = [
     ("alex", (64, 64), [0.016261104494333267, 0.018174991011619568]),
@@ -57,8 +58,7 @@ def test_matches_reference_values(network, size, reference):
 
 
 @pytest.mark.weights
-@pytest.mark.skipif(
-    os.environ.get("LPIPS_REFERENCE") != "1", reason="set LPIPS_REFERENCE=1")
+@pytest.mark.skipif(NO_REFERENCE, reason="set LPIPS_REFERENCE=1")
 @pytest.mark.parametrize("network", ["alex", "vgg"])
 def test_matches_live_reference(network):
     import lpips

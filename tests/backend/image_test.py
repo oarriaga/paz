@@ -161,10 +161,13 @@ def test_SSIM_of_identical_images_is_one():
 
 
 # Reference values from `dm_pix.ssim(image_0, image_1)`, dm_pix 0.4.4.
-@pytest.mark.parametrize("shape, reference", [
+SSIM_REFERENCES = [
     ((2, 64, 64, 3), [0.9451060891151428, 0.9467833638191223]),
     ((2, 100, 77, 3), [0.9461135268211365, 0.9461507797241211]),
-])
+]
+
+
+@pytest.mark.parametrize("shape, reference", SSIM_REFERENCES)
 def test_SSIM_matches_dm_pix(shape, reference):
     SSIM = paz.image.compute_SSIM(*make_image_pair(shape))
     assert np.allclose(SSIM, reference, atol=1e-5)

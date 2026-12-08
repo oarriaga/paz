@@ -7,26 +7,8 @@ from keras import Model, ops
 from keras.layers import Input, Conv2D, MaxPooling2D, ZeroPadding2D
 from keras.utils import get_file
 
-RELEASE_URL = "https://github.com/oarriaga/altamira-data/releases/download/v0.38"  # fmt: skip
-
-Convolution = namedtuple("Convolution", ["filters", "size", "stride", "padding"])  # fmt: skip
-Pooling = namedtuple("Pooling", ["size", "stride", "padding"])
-
-# Each inner list ends at the ReLU whose features LPIPS compares.
-ALEXNET_LEVELS = [
-    [Convolution(64, 11, 4, 2)],
-    [Pooling(3, 2, 0), Convolution(192, 5, 1, 2)],
-    [Pooling(3, 2, 0), Convolution(384, 3, 1, 1)],
-    [Convolution(256, 3, 1, 1)],
-    [Convolution(256, 3, 1, 1)],
-]
-VGG16_LEVELS = [
-    [Convolution(64, 3, 1, 1)] * 2,
-    [Pooling(2, 2, 0)] + [Convolution(128, 3, 1, 1)] * 2,
-    [Pooling(2, 2, 0)] + [Convolution(256, 3, 1, 1)] * 3,
-    [Pooling(2, 2, 0)] + [Convolution(512, 3, 1, 1)] * 3,
-    [Pooling(2, 2, 0)] + [Convolution(512, 3, 1, 1)] * 3,
-]
+Convolution = namedtuple("Convolution", "filters size stride padding")
+Pooling = namedtuple("Pooling", "size stride padding")
 
 
 def LPIPS(model):
@@ -60,7 +42,7 @@ def MaskedLPIPS(model):
     # Returns
         Jitted function `(image_0, image_1, mask) -> distances`. Images are
         `(N, H, W, 3)` float RGB in `[0, 1]`, mask is `(N, H, W)` and
-        distances are `(N,)`.
+        distances are `(N,)`. An empty mask gives `nan`.
     """
     def compute(image_0, image_1, mask):
         return compute_distance(model, image_0, image_1, mask)
@@ -71,8 +53,6 @@ def MaskedLPIPS(model):
 def compute_distance(model, image_0, image_1, mask):
     mask = jp.asarray(mask, "float32")[..., None]
     distances, weights = model([image_0, image_1, mask])
-    if min(distance.size for distance in distances) == 0:
-        raise ValueError(f"Images are too small for {model.name}")
     levels = zip(distances, weights)
     return sum(weighted_mean(distance, weight) for distance, weight in levels)
 
@@ -84,22 +64,39 @@ def weighted_mean(distance, weight):
 
 def LPIPSAlexNet(weights="pretrained", name="lpips_alex"):
     """LPIPS v0.1 with AlexNet features. Images need 31 pixels per side."""
-    model = build_model(ALEXNET_LEVELS, name)
+    # Each inner list ends at the ReLU whose features LPIPS compares.
+    levels = [
+        [Convolution(64, 11, 4, 2)],
+        [Pooling(3, 2, 0), Convolution(192, 5, 1, 2)],
+        [Pooling(3, 2, 0), Convolution(384, 3, 1, 1)],
+        [Convolution(256, 3, 1, 1)],
+        [Convolution(256, 3, 1, 1)],
+    ]
+    model = build_model(levels, name)
     load_weights(model, weights, "lpips_alex_v0.1_paz_jax.weights.h5")
     return model
 
 
 def LPIPSVGG16(weights="pretrained", name="lpips_vgg"):
     """LPIPS v0.1 with VGG16 features. Images need 16 pixels per side."""
-    model = build_model(VGG16_LEVELS, name)
+    pooling = Pooling(2, 2, 0)
+    levels = [
+        [Convolution(64, 3, 1, 1)] * 2,
+        [pooling] + [Convolution(128, 3, 1, 1)] * 2,
+        [pooling] + [Convolution(256, 3, 1, 1)] * 3,
+        [pooling] + [Convolution(512, 3, 1, 1)] * 3,
+        [pooling] + [Convolution(512, 3, 1, 1)] * 3,
+    ]
+    model = build_model(levels, name)
     load_weights(model, weights, "lpips_vgg_v0.1_paz_jax.weights.h5")
     return model
 
 
 def load_weights(model, weights, asset):
     if weights == "pretrained":
-        URL, cache = f"{RELEASE_URL}/{asset}", "paz/models/lpips"
-        weights = get_file(asset, URL, cache_subdir=cache)
+        repository = "https://github.com/oarriaga/altamira-data"
+        URL = f"{repository}/releases/download/v0.38/{asset}"
+        weights = get_file(asset, URL, cache_subdir="paz/models/lpips")
     if weights is not None:
         model.load_weights(weights)
 

@@ -10,12 +10,10 @@ import numpy as np
 
 from paz.models.perceptual.lpips import LPIPSAlexNet, LPIPSVGG16
 
-BUILDERS = {"alex": LPIPSAlexNet, "vgg": LPIPSVGG16}
-
-
 def port_weights(network):
     state = lpips.LPIPS(net=network).state_dict()
-    model = BUILDERS[network](weights=None)
+    builders = {"alex": LPIPSAlexNet, "vgg": LPIPSVGG16}
+    model = builders[network](weights=None)
     kernels = [to_keras(state[key]) for key in find_keys(state, ".weight")]
     biases = [state[key].numpy() for key in find_keys(state, ".bias")]
     for arg, (kernel, bias) in enumerate(zip(kernels, biases), 1):
