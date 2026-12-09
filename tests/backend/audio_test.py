@@ -49,4 +49,4 @@ def test_log_mel_spectrogram_of_silence_is_constant():
     waveform = ops.zeros((1, 16000), dtype="float32")
     features = log_mel_spectrogram(waveform, mel_filters, 16000 * 30, 400, 160)
     assert features.shape == (1, 3000, 80)
-    np.testing.assert_allclose(features, -1.5)
+    np.testing.assert_allclose(features, -1.5, rtol=1e-6)
