@@ -2,6 +2,7 @@ import sys
 import textwrap
 import types
 
+import keras
 import pytest
 
 import paz
@@ -236,3 +237,26 @@ def test_summary_colors_time_values():
     assert "\033[91m250.00 ms\033[0m" in summary
     assert "\033[92m20.00 ms\033[0m" in summary
     assert "\033[93m120.00 ms\033[0m" in summary
+
+
+def test_keras_registered_function_survives_save_and_load(
+        monkeypatch, tmp_path):
+    module = make_module(
+        monkeypatch,
+        "paz.models.timing_keras_registered",
+        """
+        import keras
+
+        @keras.saving.register_keras_serializable("paz.timing_test")
+        def initializer(shape, dtype=None):
+            return keras.ops.ones(shape, dtype)
+        """,
+    )
+    timing.time(lambda: None, print_summary=False)()
+    inputs = keras.Input((3,))
+    dense = keras.layers.Dense(2, kernel_initializer=module.initializer)
+    model = keras.Model(inputs, dense(inputs))
+    filepath = str(tmp_path / "model.keras")
+    model.save(filepath)
+    loaded = keras.models.load_model(filepath)
+    assert len(loaded.weights) == len(model.weights)

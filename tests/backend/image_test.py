@@ -231,8 +231,10 @@ def test_SSIM_gradient_of_flat_images_is_finite():
 
 def test_SSIM_gradient_matches_finite_difference():
     image_0, image_1 = make_image_pair((32, 32, 3))
-    direction = make_image_pair((32, 32, 3), seed=1)[0] - 0.5
     gradient = jax.grad(paz.image.compute_SSIM, argnums=1)(image_0, image_1)
+    # A random direction is almost orthogonal to the gradient, which leaves
+    # a slope too small to measure by differences in float32.
+    direction = np.sign(gradient)
     upper = paz.image.compute_SSIM(image_0, image_1 + 0.01 * direction)
     lower = paz.image.compute_SSIM(image_0, image_1 - 0.01 * direction)
     slope = (upper - lower) / 0.02
