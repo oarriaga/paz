@@ -44,13 +44,13 @@ def build_models_with_cpu_vision(model_dir):
 def draw_dialogue(axis, question, answer):
     axis.set_xlim(0.0, 1.0)
     axis.set_ylim(0.0, 1.0)
-    font = {"family": "monospace", "fontsize": 17, "va": "top"}
-    prompt = "\n".join(textwrap.wrap(question, 18))
+    font = {"family": "monospace", "fontsize": 22, "va": "top"}
+    prompt = "\n".join(textwrap.wrap(question, 13))
     axis.text(0.5, 0.94, "you>", color=to_float(DANDELION), **font)
     axis.text(0.5, 0.88, prompt, color=to_float(GROUND), **font)
-    answer = "\n".join(textwrap.wrap(answer, 40))
+    answer = "\n".join(textwrap.wrap(answer, 31))
     axis.text(0.04, 0.45, "gemma>", color=to_float(CORAL), **font)
-    axis.text(0.04, 0.39, answer, color=to_float(GROUND), **font)
+    axis.text(0.04, 0.37, answer, color=to_float(GROUND), **font)
 
 
 if __name__ == "__main__":
