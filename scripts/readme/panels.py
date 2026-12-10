@@ -13,6 +13,6 @@ def compute_panel_shape(H, W, grid):
 
 def label(image, message):
     H, W = image.shape[:2]
-    band = (0, H - 16), (W, H), to_uint8(INK), -1
-    image = paz.draw.rectangle(paz.to_numpy(image), *band)
-    return paz.draw.text(image, message, (4, H - 4), 0.4, (255, 255, 255), 1)
+    band = (0, H - 20), (W, H), to_uint8(INK), -1
+    image = paz.draw.rectangle(paz.to_numpy(image).copy(), *band)
+    return paz.draw.text(image, message, (5, H - 6), 0.5, (255, 255, 255), 1)

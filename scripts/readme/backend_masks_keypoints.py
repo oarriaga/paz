@@ -8,6 +8,7 @@ from paz.datasets import shapes
 from style import GROUND, DANDELION, TEAL, CORAL, INK, BORDER, to_uint8
 from style import load_photo, downsample
 from panels import label
+from gallery_matching import build_homography, warp
 
 COLORS = [to_uint8(color) for color in [INK, CORAL, TEAL, DANDELION]]
 
@@ -23,8 +24,9 @@ def draw_figure(H, W):
         label(draw_mask_boxes(image, class_map), "mask.to_box"),
         label(draw_keypoints(photo[:top_H, :top_W]), "find_local_maxima"),
     ]
-    matches = draw_matches(photo, top_H, crop_W)
-    bottom = label(matches, "find_mutual_nearest_neighbors")
+    matches, num_matches = draw_matches(top_H, crop_W, 60)
+    message = f"applications.MatchXFeat: {num_matches} matches, 60 drawn"
+    bottom = label(matches, message)
     top = join(top, 1, top_H)[:, :bottom.shape[1]]
     return join([top, bottom], 0, bottom.shape[1])
 
@@ -80,31 +82,31 @@ def detect(image, num_points):
     return jp.stack([columns, rows], 1), gray
 
 
-def describe(gray, points):
-    patches = paz.image.patch(gray[..., None], (9, 9), (1, 1), "same")
-    descriptors = patches[points[:, 1], points[:, 0]].reshape(len(points), -1)
-    descriptors = descriptors - descriptors.mean(axis=1, keepdims=True)
-    return paz.features.l2_normalize(descriptors)
-
-
 def draw_keypoints(image):
     points, _ = detect(image, 60)
     colors = [COLORS[2]] * len(points)
     return paz.draw.keypoints(image, np.asarray(points), colors, 4)
 
 
-def draw_matches(photo, H, W):
-    image_A = photo[:H, :W]
-    image_B = np.clip(photo[30:H + 30, 60:W + 60].astype(int) + 30, 0, 255)
-    image_B = image_B.astype(np.uint8)
-    points_A, gray_A = detect(image_A, 80)
-    points_B, gray_B = detect(image_B, 80)
-    descriptors_A = describe(gray_A, points_A)
-    descriptors_B = describe(gray_B, points_B)
-    args = descriptors_A, descriptors_B, 0.9
-    source, target = paz.features.find_mutual_nearest_neighbors(*args)
-    args = image_A, image_B, points_A[source], points_B[target]
-    return paz.draw.matches(*args, COLORS[3], 1)
+def draw_matches(H, W, num_lines):
+    image_A = paz.to_numpy(load_photo())
+    homography = build_homography(0.12, 1.2, (320.0, 240.0))
+    image_B = warp(image_A, homography)
+    match = paz.applications.MatchXFeat(draw=False)
+    keypoints_A, keypoints_B = map(paz.to_numpy, match(image_A, image_B))
+    selected = np.random.default_rng(0).permutation(len(keypoints_A))
+    selected = selected[:num_lines]
+    scale = np.array([W, H]) / np.array(image_A.shape[1::-1])
+    image_A = paz.to_numpy(resize(image_A, H, W))
+    image_B = paz.to_numpy(resize(image_B, H, W))
+    points_A = keypoints_A[selected] * scale
+    points_B = keypoints_B[selected] * scale
+    args = image_A, image_B, points_A, points_B
+    return paz.draw.matches(*args, COLORS[3], 1), len(keypoints_A)
+
+
+def resize(image, H, W):
+    return downsample(paz.image.normalize(image), (H, W))
 
 
 if __name__ == "__main__":

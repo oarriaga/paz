@@ -15,7 +15,9 @@ def subsample_rollout(path, H, W, num_frames):
     args = np.linspace(0, len(frames) - 1, num_frames).astype(int)
     shown = []
     for arg in args:
-        frame = paz.image.normalize(crop_instruction(frames[arg]))
+        # LIBERO agent-view frames are stored bottom row first.
+        frame = crop_instruction(frames[arg])[::-1]
+        frame = paz.image.normalize(frame)
         shown.append(paz.to_numpy(downsample(frame, (H, W))))
     return shown
 

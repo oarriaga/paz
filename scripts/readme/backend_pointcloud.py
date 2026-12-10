@@ -8,112 +8,128 @@ import paz
 from style import GROUND, DANDELION, TEAL, CORAL, INK, tile_panels, to_uint8
 from panels import compute_panel_shape, label
 from hero import build_ground
-from gallery_tracking import build_objects
+from highlight_tracking import build_colored_objects
 from tile_foundation import color_ramp
+
+# paz.graphics cameras look along -z with y up, point clouds from
+# paz.pointcloud.from_depth look along +z with y down.
+TO_OPENCV = jp.diag(jp.array([1.0, -1.0, -1.0, 1.0]))
 
 
 def draw_pointcloud_figure(key, H, W):
-    grid = (2, 4)
+    grid = (3, 3)
     shape = compute_panel_shape(H, W, grid)
-    intrinsics = paz.graphics.camera.compute_intrinsics(1.3, *shape)
-    image, depth = render_scene(shape, intrinsics)
-    cloud = paz.pointcloud.from_depth(depth, intrinsics)
-    cloud = cloud[depth.ravel() > 0.0]
-    view = build_second_view(cloud)
-    project = paz.lock(project_points, view, intrinsics, shape)
-    keys = jax.random.split(key, 3)
-    noisy = add_outliers(keys[0], cloud[::3])
-    normal, offset, inliers = paz.plane.fit_RANSAC(keys[1], cloud, None, 200)
-    downsampled = paz.pointcloud.voxel_downsample(cloud, 0.25)
+    intrinsics = paz.graphics.camera.compute_intrinsics(0.9, *shape)
+    pose = paz.SE3.view_transform(*build_view())
+    image, depth = render_scene(shape, intrinsics, pose)
+    cloud, colors = build_cloud(image, depth, intrinsics)
+    second = paz.SE3.view_transform(*build_second_view())
+    view = TO_OPENCV @ second @ paz.SE3.invert(pose) @ TO_OPENCV
+    draw = paz.lock(draw_points, view, intrinsics, shape)
+    keys = jax.random.split(key, 2)
+    sparse = paz.pointcloud.voxel_downsample(cloud, 0.3)
+    sparse_colors = colors[find_nearest(sparse, cloud)]
+    noisy, noisy_colors = add_outliers(keys[0], cloud, colors)
+    kept = paz.pointcloud.remove_outliers(noisy, 2.0)
+    kept_colors = noisy_colors[find_kept(noisy, kept)]
+    ransac_args = keys[1], cloud, None, 200, 0.05
+    _, _, inliers = paz.plane.fit_RANSAC(*ransac_args)
+    inliers = np.asarray(inliers)
+    plane_colors = np.where(inliers[:, None], (120, 200, 255), colors)
+    moved = paz.pointcloud.transform(cloud, view)
+    reprojected = paz.pointcloud.to_depth(moved, intrinsics, *shape)
+    dense_message = f"from_depth: {len(cloud) // 1000}k points"
+    sparse_message = f"voxel_downsample: {len(sparse)}"
     panels = [
-        label(image, "graphics.render"),
-        label(colorize_depth(depth), "depth"),
-        label(draw_second_view(cloud, view, intrinsics, shape), "to_depth"),
-        label(splat(project(downsampled), INK, shape), "voxel_downsample"),
-        label(splat(project(noisy), CORAL, shape), "with outliers"),
-        label(draw_filtered(noisy, project, shape), "remove_outliers"),
-        label(draw_inliers(cloud, inliers, project, shape), "fit_RANSAC"),
-        label(splat(project(cloud[~inliers]), DANDELION, shape), "off-plane"),
+        (image, "graphics.render"),
+        (colorize_depth(depth), "depth map"),
+        (draw(cloud, colors, 1), dense_message),
+        (draw(sparse, sparse_colors, 3), sparse_message),
+        (draw(noisy, noisy_colors, 1), "outliers added"),
+        (draw(kept, kept_colors, 1), "remove_outliers"),
+        (draw(cloud, plane_colors, 1), "plane.fit_RANSAC inliers"),
+        (draw(cloud[~inliers], colors[~inliers], 1), "off-plane points"),
+        (colorize_depth(reprojected), "to_depth (second view)"),
     ]
+    panels = [label(panel, message) for panel, message in panels]
     return tile_panels(jp.stack(panels), grid)
 
 
-def render_scene(shape, intrinsics):
-    pose = paz.SE3.view_transform(*build_view())
-    objects = build_objects(TEAL)
-    scene = paz.graphics.Scene([build_ground()] + objects)
+def build_view():
+    eye, target = jp.array([0.0, 6.0, 7.0]), jp.array([0.1, 0.6, -0.5])
+    return eye, target, jp.array([0.0, 1.0, 0.0])
+
+
+def build_second_view():
+    eye, target = jp.array([8.5, 3.5, 3.0]), jp.array([0.0, 0.3, -1.0])
+    return eye, target, jp.array([0.0, 1.0, 0.0])
+
+
+def render_scene(shape, intrinsics, pose):
+    scene = paz.graphics.Scene([build_ground()] + build_colored_objects())
     light = paz.graphics.PointLight(jp.ones(3), jp.array([-8.0, 12.0, 6.0]))
     args = shape, intrinsics, pose, scene, None, light, (1, 1), 2**12
     image, depth = jax.jit(paz.lock(paz.graphics.render, *args))()
     return paz.image.denormalize(jp.clip(image, 0.0, 1.0)), depth
 
 
-def build_view():
-    eye, target = jp.array([0.5, 8.5, 5.0]), jp.array([0.1, 0.5, -0.4])
-    return eye, target, jp.array([0.0, 1.0, 0.0])
+def build_cloud(image, depth, intrinsics):
+    valid = np.asarray((depth > 0.0) & (depth < 14.0)).ravel()
+    cloud = paz.pointcloud.from_depth(depth, intrinsics)[valid]
+    colors = np.asarray(image).reshape(-1, 3)[valid]
+    return cloud, colors
 
 
-def build_second_view(cloud):
-    center = jp.median(cloud, axis=0)
-    shift = paz.SE3.translation(center + jp.array([0.0, 0.0, 1.0]))
-    turn = paz.SE3.rotation_y(-0.6) @ paz.SE3.rotation_x(0.6)
-    return shift @ turn @ paz.SE3.translation(-center)
+def find_nearest(points, cloud):
+    distances = paz.pointcloud.compute_pairwise_squared_distances(points, cloud)
+    return np.asarray(jp.argmin(distances, axis=1))
+
+
+def add_outliers(key, cloud, colors):
+    center = jp.mean(cloud, axis=0)
+    span = jp.max(cloud, axis=0) - jp.min(cloud, axis=0)
+    shape = (len(cloud) // 40, 3)
+    outliers = center + span * jax.random.uniform(key, shape, float, -1, 1)
+    outlier_colors = np.full(shape, to_uint8(CORAL), np.uint8)
+    noisy_colors = np.concatenate([colors, outlier_colors])
+    return jp.concatenate([cloud, outliers]), noisy_colors
+
+
+def find_kept(cloud, kept):
+    kept = set(map(tuple, np.asarray(kept).tolist()))
+    points = np.asarray(cloud).tolist()
+    return np.array([tuple(point) in kept for point in points])
+
+
+def draw_points(cloud, colors, radius, view, intrinsics, shape):
+    moved = np.asarray(paz.pointcloud.transform(cloud, view))
+    pixels = paz.pointcloud.to_camera_coordinates(moved, intrinsics)
+    pixels = np.round(np.asarray(pixels)).astype(int)
+    order = np.argsort(-moved[:, 2])
+    image = np.full((*shape, 3), to_uint8(0.6 * INK), np.uint8)
+    for pixel, color in zip(pixels[order], np.asarray(colors)[order]):
+        image = add_dot(image, pixel, color, radius)
+    return image
+
+
+def add_dot(image, pixel, color, radius):
+    H, W = image.shape[:2]
+    column, row = pixel
+    if (0 <= column < W) and (0 <= row < H):
+        rows = slice(max(row - radius + 1, 0), row + radius)
+        columns = slice(max(column - radius + 1, 0), column + radius)
+        image[rows, columns] = color
+    return image
 
 
 def colorize_depth(depth):
     valid = depth > 0.0
-    low, high = jp.min(jp.where(valid, depth, jp.inf)), jp.max(depth)
-    scaled = (depth - low) / (high - low)
+    low = jp.min(jp.where(valid, depth, jp.inf))
+    high = jp.max(jp.where(valid & (depth < 14.0), depth, 0.0))
+    scaled = jp.clip((depth - low) / (high - low), 0.0, 1.0)
     image = color_ramp(scaled, [DANDELION, CORAL, TEAL, INK])
     image = jp.where(valid[..., None], image, GROUND)
     return paz.image.denormalize(image)
-
-
-def draw_second_view(cloud, view, intrinsics, shape):
-    moved = paz.pointcloud.transform(cloud, view)
-    depth = paz.pointcloud.to_depth(moved, intrinsics, *shape)
-    return colorize_depth(depth)
-
-
-def project_points(cloud, view, intrinsics, shape):
-    moved = paz.pointcloud.transform(cloud, view)
-    camera_matrix = paz.pinhole.make_camera_matrix(intrinsics, jp.eye(4))
-    project = jax.vmap(paz.pinhole.project_to_2D, (None, 0))
-    pixels = jp.round(project(camera_matrix, moved)).astype(int)
-    H, W = shape
-    inside = (pixels[:, 0] >= 0) & (pixels[:, 0] < W - 1)
-    inside = inside & (pixels[:, 1] >= 0) & (pixels[:, 1] < H - 1)
-    return pixels[inside & (moved[:, 2] > 0.0)]
-
-
-def splat(pixels, color, shape):
-    image = np.full((*shape, 3), to_uint8(GROUND), np.uint8)
-    return add_points(image, pixels, color)
-
-
-def add_points(image, pixels, color):
-    columns, rows = np.asarray(pixels).T
-    for row_shift, column_shift in [(0, 0), (0, 1), (1, 0), (1, 1)]:
-        image[rows + row_shift, columns + column_shift] = to_uint8(color)
-    return image
-
-
-def add_outliers(key, cloud):
-    low, high = jp.min(cloud, axis=0), jp.max(cloud, axis=0)
-    span = high - low
-    shape = (len(cloud) // 20, 3)
-    outliers = jax.random.uniform(key, shape, float, low - span, high + span)
-    return jp.concatenate([cloud, outliers])
-
-
-def draw_filtered(cloud, project, shape):
-    filtered = paz.pointcloud.remove_outliers(cloud, 2.0)
-    return splat(project(filtered), INK, shape)
-
-
-def draw_inliers(cloud, inliers, project, shape):
-    image = splat(project(cloud[~inliers]), INK, shape)
-    return add_points(image, project(cloud[inliers]), TEAL)
 
 
 if __name__ == "__main__":
