@@ -7,6 +7,7 @@ import paz
 from paz.datasets import clevrpose
 
 from animation import write_gif
+from dither import dither_frames
 from style import BORDER, downsample, tile_panels, to_uint8, GROUND
 
 # Animates the front-camera traces of examples/zero_shot_scene_reconstruction,
@@ -77,4 +78,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     roots = args.shapes_root, args.meshes_root, args.concept_arg
     frames = animate_reconstruction(*roots, args.width, args.num_hold)
-    write_gif([paz.to_numpy(frame) for frame in frames], args.output)
+    write_gif(dither_frames(frames), args.output)

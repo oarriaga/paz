@@ -8,7 +8,7 @@ import paz
 import trimesh
 from paz.graphics.mesh import compute_vertex_normals
 
-from style import GALLERY_SIZE, downsample
+from style import downsample
 from hero import build_ground, build_wall
 
 # Keenan Crane's "Spot" (CC0), copied from the PyTorch3D tutorial data:
@@ -68,8 +68,8 @@ def build_key_light():
 if __name__ == "__main__":
     description = "Render the README textured mesh highlight"
     parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("--width", type=int, default=GALLERY_SIZE[1])
-    parser.add_argument("--height", type=int, default=GALLERY_SIZE[0])
+    parser.add_argument("--width", type=int, default=1280)
+    parser.add_argument("--height", type=int, default=960)
     parser.add_argument("--mesh_directory", required=True)
     parser.add_argument("--output", default="mesh_render.png")
     args = parser.parse_args()
