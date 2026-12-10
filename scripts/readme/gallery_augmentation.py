@@ -8,7 +8,7 @@ import paz
 
 from style import CORAL, TEAL, INK, GALLERY_SIZE
 from style import load_coco_photo, downsample, tile_panels, to_uint8
-from style import draw_tag, crop_to_gallery
+from style import draw_tag
 
 def draw_augmentations(key, photo, boxes, num_rows, num_cols, H, W):
     panel_shape = (H // num_rows, W // num_cols)
@@ -17,7 +17,7 @@ def draw_augmentations(key, photo, boxes, num_rows, num_cols, H, W):
     mean = jp.asarray(paz.image.RGB_IMAGENET_MEAN, jp.float32)
     augment = jax.jit(paz.detection.augment_detection)
     original = draw_boxes(image, detections)
-    panels = [draw_tag(original, "input", (4, 4), to_uint8(INK), 0.7)]
+    panels = [draw_tag(original, "input", (6, 6), to_uint8(INK), 0.9)]
     for key in jax.random.split(key, num_rows * num_cols - 1):
         panels.append(draw_boxes(*augment(key, image, detections, mean)))
     panels = tile_panels(np.stack(panels), (num_rows, num_cols))
@@ -38,7 +38,7 @@ def draw_boxes(image, detections):
     for detection in detections[detections[:, 4] >= 0]:
         box = (detection[:4] * np.array([W, H, W, H])).astype(int)
         color = colors[int(detection[4])]
-        image = paz.draw.box(image, box.tolist(), color, 3)
+        image = paz.draw.box(image, box.tolist(), color, 4)
     return image
 
 
@@ -47,13 +47,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--width", type=int, default=GALLERY_SIZE[1])
     parser.add_argument("--height", type=int, default=GALLERY_SIZE[0])
-    parser.add_argument("--seed", type=int, default=3)
+    parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--output", default="gallery_augmentation.png")
     args = parser.parse_args()
-    photo = crop_to_gallery(load_coco_photo(132796), (36, 0), 568)
+    # The crop has the shape of a panel of the two by three grid.
+    photo = load_coco_photo(132796)[:, 200:580]
     # Corners in pixels of the crop and a class: 0 person, 1 elephant.
-    boxes = [[255, 68, 367, 400, 0], [365, 61, 512, 246, 0],
-             [0, 146, 111, 331, 0], [110, 186, 568, 420, 1]]
+    boxes = [[91, 68, 203, 400, 0], [201, 61, 348, 246, 0],
+             [0, 186, 380, 420, 1]]
     key = jax.random.PRNGKey(args.seed)
-    args = key, photo, boxes, 3, 3, args.height, args.width
+    args = key, photo, boxes, 2, 3, args.height, args.width
     paz.image.write(parser.parse_args().output, draw_augmentations(*args))
