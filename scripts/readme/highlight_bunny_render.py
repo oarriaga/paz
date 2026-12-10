@@ -35,7 +35,7 @@ def load_bunny(mesh_path):
 
 
 def build_glaze():
-    args = jp.zeros(3), 0.08, 0.08, 0.12
+    args = jp.zeros(3), 0.15, 0.08, 0.12
     return paz.graphics.CookTorranceMaterial(*args)
 
 
@@ -48,7 +48,7 @@ def place_on_ground(vertices):
 
 
 def build_ground():
-    args = GROUND, 0.1, 0.04, 0.7
+    args = GROUND, 0.04, 0.04, 0.7
     material = paz.graphics.CookTorranceMaterial(*args)
     return paz.graphics.Plane(material=material)
 
@@ -56,7 +56,7 @@ def build_ground():
 def build_wall():
     shift = paz.SE3.translation(jp.array([0.0, 0.0, -6.0]))
     pose = shift @ paz.SE3.rotation_x(jp.pi / 2)
-    args = 0.86 * GROUND, 0.1, 0.04, 0.9
+    args = 0.86 * GROUND, 0.16, 0.04, 0.9
     material = paz.graphics.CookTorranceMaterial(*args)
     return paz.graphics.Plane(pose, material)
 
@@ -68,10 +68,10 @@ def build_camera_pose():
 
 
 def build_key_light():
-    corner = jp.array([-16.0, 9.0, -1.0])
-    edge_1 = jp.array([8.0, 0.0, 0.0])
-    edge_2 = jp.array([0.0, 0.0, 8.0])
-    args = jp.full(3, 3.4), corner, edge_1, edge_2, 6, 6, jax.random.key(0)
+    corner = jp.array([-12.0, 12.0, -3.0])
+    edge_1 = jp.array([9.0, 0.0, 0.0])
+    edge_2 = jp.array([0.0, 0.0, 9.0])
+    args = jp.full(3, 3.0), corner, edge_1, edge_2, 12, 12, jax.random.key(0)
     return paz.graphics.AreaLight(*args)
 
 
