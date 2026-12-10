@@ -8,7 +8,11 @@ import paz
 
 GALLERY = ["scene_optimization", "gradients", "patterns", "regression",
            "mixture", "detection", "segmentation", "human_pose", "depth",
-           "tracking", "matching", "sonic", "flower"]
+           "tracking", "matching", "sonic", "flower", "hierarchical",
+           "change_point", "ising", "lotka_volterra", "funnel",
+           "robust_switch", "bijector", "ellipsoid", "plane",
+           "pix2pose_pipeline", "pix2pose_randomization", "pix2pose_pose",
+           "implicit_orientation"]
 
 
 if __name__ == "__main__":
