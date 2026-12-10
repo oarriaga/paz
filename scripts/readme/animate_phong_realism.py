@@ -1,6 +1,7 @@
 import argparse
 
 from animation import write_gif
+from dither import dither_frames
 from gallery_phong_realism import render_levels, label, LABELS
 
 
@@ -16,4 +17,5 @@ if __name__ == "__main__":
     parser.add_argument("--height", type=int, default=360)
     parser.add_argument("--output", default="phong_realism.gif")
     args = parser.parse_args()
-    write_gif(draw_frames(args.height, args.width), args.output, fps=1)
+    frames = dither_frames(draw_frames(args.height, args.width))
+    write_gif(frames, args.output, fps=1)

@@ -14,8 +14,9 @@ examples = Path(__file__).parents[2] / "examples"
 sys.path.append(str(examples / "differentiable_shape_rendering"))
 from phong_realism_levels import build_ambient_scene, build_phong_scene
 from phong_realism_levels import build_point_light, build_area_light
+from phong_realism_levels import build_scene, build_materials
 
-LABELS = ["ambient", "+ diffuse, specular", "+ shadows",
+LABELS = ["ambient", "+ Phong terms", "+ shadows",
           "+ soft shadows", "+ reflections"]
 
 
@@ -34,8 +35,17 @@ def render_levels(shape):
     levels.append((phong_scene, point_light, False, 1, 2))
     levels.append((phong_scene, point_light, True, 1, 2))
     levels.append((phong_scene, area_light, True, 1, 2))
-    levels.append((build_phong_scene(0.3), area_light, True, 4, 4))
+    levels.append((build_reflective_scene(), area_light, True, 4, 4))
     return [render_level(shape, *level) for level in levels]
+
+
+def build_reflective_scene():
+    # The example mirrors 30% on every surface, which mixes the white floor
+    # into the spheres and draws the horizon across them as a hard band.
+    floor, red, blue = build_materials(0.0)
+    floor = floor._replace(reflective=0.2)
+    red, blue = red._replace(reflective=0.05), blue._replace(reflective=0.05)
+    return build_scene(floor, red, blue)
 
 
 def render_level(shape, scene, lights, shadows, num_bounces, scale):

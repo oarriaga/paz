@@ -6,6 +6,7 @@ import paz
 
 from style import downsample
 from animation import write_gif
+from dither import dither_frames
 from hero import build_ground, build_sphere, build_cube, build_cone
 from hero import build_mirror_sphere
 
@@ -42,4 +43,4 @@ if __name__ == "__main__":
     parser.add_argument("--output", default="orbit.gif")
     args = parser.parse_args()
     frames = draw_frames(args.height, args.width, args.num_frames)
-    write_gif(frames, args.output)
+    write_gif(dither_frames(frames), args.output)
