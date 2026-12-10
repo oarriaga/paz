@@ -20,7 +20,7 @@ import backend
 import pipeline
 
 
-def draw_reconstruction(key, num_views, pitch, H, W):
+def draw_reconstruction(key, num_views, view, H, W):
     intrinsics = paz.graphics.camera.compute_intrinsics(0.8, H, W)
     views = render_views(build_scene(), intrinsics, num_views, (H, W))
     args = views, np.asarray(intrinsics), key
@@ -28,10 +28,10 @@ def draw_reconstruction(key, num_views, pitch, H, W):
     points = np.concatenate(reconstruction.points3D)
     colors = np.concatenate(reconstruction.colors)
     print(f"{len(points)} points from {num_views} views")
-    cloud = draw_cloud(points, colors, pitch, (H, W - W // 3))
+    cloud = draw_cloud(points, colors, view, (H, W - W // 3))
     cloud = draw_tag(cloud, "points", (12, 12), to_uint8(INK), 1.0)
     thumbnails = [paz.image.resize(view, (H // 3, W // 3)) for view in views]
-    thumbnails = tile_panels(np.stack(thumbnails[::2][:3]), (3, 1))
+    thumbnails = tile_panels(np.stack(thumbnails[::5][:3]), (3, 1))
     thumbnails = paz.image.resize(thumbnails, (H, W // 3))
     return np.concatenate([np.asarray(thumbnails), cloud], axis=1)
 
@@ -39,8 +39,8 @@ def draw_reconstruction(key, num_views, pitch, H, W):
 def build_scene():
     material = paz.graphics.Material(jp.zeros(3), 0.85, 0.15, 0.0, 40.0)
     # One photograph covers the floor seen by the cameras, without tiling.
-    corner = paz.SE3.translation(jp.array([-4.0, 0.0, -4.0]))
-    scaling = corner @ paz.SE3.scaling(jp.full(3, 8.0))
+    corner = paz.SE3.translation(jp.array([-8.0, 0.0, -8.0]))
+    scaling = corner @ paz.SE3.scaling(jp.full(3, 16.0))
     pattern = paz.graphics.PlanarPattern(load_texture(389381), scaling)
     floor = paz.graphics.Plane(material=material, pattern=pattern)
     pose = rest_on_ground(-1.2, 0.0, jp.full(3, 0.8)) @ paz.SE3.rotation_y(0.5)
@@ -61,7 +61,7 @@ def render_views(scene, intrinsics, num_views, shape):
     args = scene, intrinsics, shape, light
     render = jax.jit(paz.lock(render_view, *args))
     views = []
-    for angle in np.linspace(-0.45, 0.45, num_views):
+    for angle in np.linspace(-0.6, 0.6, num_views):
         image = jp.clip(render(build_view(angle)), 0.0, 1.0)
         views.append(np.asarray(paz.image.denormalize(image)))
     return views
@@ -74,18 +74,18 @@ def render_view(pose, scene, intrinsics, shape, light):
 
 def build_view(angle):
     # The cameras circle the scene and look down on it from above.
-    eye = jp.array([5.0 * np.sin(angle), 5.0, 5.0 * np.cos(angle)])
-    target, up = jp.array([0.0, 0.3, 0.0]), jp.array([0.0, 1.0, 0.0])
+    eye = jp.array([4.0 * np.sin(angle), 3.0, 4.0 * np.cos(angle)])
+    target, up = jp.array([0.0, 0.5, 0.0]), jp.array([0.0, 1.0, 0.0])
     return paz.SE3.view_transform(eye, target, up)
 
 
-def draw_cloud(points, colors, pitch, shape):
+def draw_cloud(points, colors, view, shape):
     points, inliers = backend.remove_outliers(points, 3 * np.std(points))
     colors = colors[inliers]
-    points = points @ build_rotation(pitch).T
+    points = points @ build_rotation(*view).T
     order = np.argsort(-points[:, 2])
     H, W = shape
-    low, high = np.percentile(points[:, :2], [1.0, 99.0], axis=0)
+    low, high = np.percentile(points[:, :2], [3.0, 97.0], axis=0)
     scale = 0.9 * np.min(np.array([W, H]) / (high - low))
     pixels = (points[:, :2] - (low + high) / 2.0) * scale + [W / 2, H / 2]
     canvas = np.full((H, W, 3), to_uint8(GROUND), np.uint8)
@@ -94,8 +94,9 @@ def draw_cloud(points, colors, pitch, shape):
     return canvas
 
 
-def build_rotation(pitch):
-    return np.asarray(paz.SO3.rotation_x(pitch))
+def build_rotation(pitch, yaw):
+    yaw = np.asarray(paz.SO3.rotation_y(yaw))
+    return yaw @ np.asarray(paz.SO3.rotation_x(pitch))
 
 
 if __name__ == "__main__":
@@ -103,12 +104,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--width", type=int, default=GALLERY_SIZE[1])
     parser.add_argument("--height", type=int, default=GALLERY_SIZE[0])
-    parser.add_argument("--num_views", type=int, default=6)
-    parser.add_argument("--pitch", type=float, default=-1.2)
+    parser.add_argument("--num_views", type=int, default=12)
+    view = (-0.6, 0.7)
+    parser.add_argument("--view", type=float, nargs=2, default=view)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--output", default="gallery_structure_from_motion.png")
     args = parser.parse_args()
     key = jax.random.PRNGKey(args.seed)
-    args = key, args.num_views, args.pitch, args.height, args.width
+    args = key, args.num_views, args.view, args.height, args.width
     image = draw_reconstruction(*args)
     paz.image.write(parser.parse_args().output, image)
