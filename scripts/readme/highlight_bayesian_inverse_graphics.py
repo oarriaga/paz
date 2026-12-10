@@ -21,9 +21,7 @@ def animate_posterior(shot, W, num_hold):
     for path in paths:
         panels = jp.stack([observed, load_panel(path, panel_shape)])
         frames.append(tile_panels(panels, (1, 2)))
-    mean = load_panel(Path(shot) / "mean_image.png", panel_shape)
-    frames += [tile_panels(jp.stack([observed, mean]), (1, 2))] * num_hold
-    return frames
+    return frames + [frames[-1]] * num_hold
 
 
 def load_panel(path, shape):
