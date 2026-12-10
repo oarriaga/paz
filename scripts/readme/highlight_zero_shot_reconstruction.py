@@ -7,40 +7,62 @@ import paz
 from paz.datasets import clevrpose
 
 from animation import write_gif
-from style import BORDER, downsample, tile_panels
+from style import BORDER, downsample, tile_panels, to_uint8, GROUND
 
-# Animates the outputs of examples/zero_shot_scene_reconstruction, run first:
-# reconstruct_with_shapes.py, then reconstruct_with_meshes.py.
-STAGES = ["scene_trace", "material_trace", "shape_trace"]
+# Animates the front-camera traces of examples/zero_shot_scene_reconstruction,
+# run first: reconstruct_with_shapes.py, then reconstruct_with_meshes.py.
+SHAPE_STAGES = ["scene_trace", "material_trace", "shape_trace"]
 
 
 def animate_reconstruction(shapes, meshes, concept_arg, W, num_hold):
     panel_W = (W - BORDER) // 2
     panel_shape = (3 * panel_W // 4, panel_W)
     observed = paz.image.normalize(clevrpose.load(concept_arg)[0].image)
-    observed = downsample(observed, panel_shape)
-    paths = []
-    for stage in STAGES:
-        paths += select_paths(Path(shapes) / stage, 5)
-    paths += select_paths(Path(meshes) / "mesh_trace", 8)
-    orbit = select_paths(Path(meshes) / "round_images", 12)
-    frames = [draw_frame(observed, path, panel_shape) for path in paths]
+    target = label(downsample(observed, panel_shape), "target")
+    frames = []
+    for path, step in select_shape_steps(shapes, 6):
+        message = f"spheres, step {step}"
+        frames.append(draw_frame(target, path, message, panel_shape))
     frames += [frames[-1]] * num_hold
-    for path in orbit:
-        frames.append(draw_frame(observed, path, panel_shape))
-    return frames
+    for path, step in select_mesh_steps(meshes, 18):
+        message = f"meshes, step {step}"
+        frames.append(draw_frame(target, path, message, panel_shape))
+    return frames + [frames[-1]] * num_hold
 
 
-def select_paths(directory, num_frames):
-    paths = sorted(Path(directory).glob("*.png"))
-    args = np.linspace(0, len(paths) - 1, num_frames).astype(int)
-    return [paths[arg] for arg in np.unique(args)]
+def select_shape_steps(shapes, num_per_stage):
+    selected, offset = [], 0
+    for stage in SHAPE_STAGES:
+        paths = sorted((Path(shapes) / stage).glob("trace_*.png"))
+        for arg in select_args(len(paths), num_per_stage):
+            selected.append((paths[arg], offset + arg))
+        offset = offset + len(paths)
+    return selected
 
 
-def draw_frame(observed, path, panel_shape):
+def select_mesh_steps(meshes, num_frames):
+    paths = sorted((Path(meshes) / "mesh_trace").glob("trace_*.png"))
+    selected = []
+    for arg in select_args(len(paths), num_frames):
+        selected.append((paths[arg], int(paths[arg].stem.split("_")[1])))
+    return selected
+
+
+def select_args(num_paths, num_frames):
+    args = np.geomspace(1, num_paths, num_frames) - 1
+    return np.unique(args.astype(int))
+
+
+def draw_frame(target, path, message, panel_shape):
     image = paz.image.normalize(paz.image.load(path))
-    panels = jp.stack([observed, downsample(image, panel_shape)])
-    return tile_panels(panels, (1, 2))
+    estimate = label(downsample(image, panel_shape), message)
+    return tile_panels(jp.stack([target, estimate]), (1, 2))
+
+
+def label(panel, message):
+    panel = paz.to_numpy(panel)
+    color = to_uint8(GROUND)
+    return paz.draw.text(panel, message, (10, 26), 0.7, color, 1)
 
 
 if __name__ == "__main__":
@@ -48,9 +70,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--shapes_root", required=True)
     parser.add_argument("--meshes_root", required=True)
-    parser.add_argument("--concept_arg", type=int, default=0)
-    parser.add_argument("--width", type=int, default=320)
-    parser.add_argument("--num_hold", type=int, default=5)
+    parser.add_argument("--concept_arg", type=int, default=30)
+    parser.add_argument("--width", type=int, default=640)
+    parser.add_argument("--num_hold", type=int, default=8)
     parser.add_argument("--output", default="zero_shot_reconstruction.gif")
     args = parser.parse_args()
     roots = args.shapes_root, args.meshes_root, args.concept_arg
