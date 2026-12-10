@@ -1,4 +1,4 @@
-# COCO val2017 image 537991, CC BY 2.0
+# COCO val2017 image 21167, CC BY 2.0
 import argparse
 
 import numpy as np
@@ -27,5 +27,5 @@ if __name__ == "__main__":
     parser.add_argument("--height", type=int, default=GALLERY_SIZE[0])
     parser.add_argument("--output", default="gallery_head_pose.png")
     args = parser.parse_args()
-    args = load_coco_photo(537991), (40, 0), 400, args.height, args.width
+    args = load_coco_photo(21167), (0, 0), 426, args.height, args.width
     paz.image.write(parser.parse_args().output, draw_head_poses(*args))

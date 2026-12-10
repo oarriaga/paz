@@ -63,7 +63,11 @@ def draw_tag(image, message, corner, color, scale):
 def draw_tagged_box(image, box, message, color):
     x_min, y_min = int(box[0]), int(box[1])
     image = paz.draw.box(image, [int(value) for value in box], color, 5)
-    corner = (x_min - 2, max(y_min - 38, 0))
+    # A box touching the top edge carries its tag inside instead.
+    if y_min >= 38:
+        corner = (max(x_min - 2, 0), y_min - 38)
+    else:
+        corner = (x_min + 2, y_min + 2)
     return draw_tag(image, message, corner, color, 1.0)
 
 

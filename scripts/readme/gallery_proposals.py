@@ -5,7 +5,7 @@ import numpy as np
 import paz
 
 from style import CORAL, TEAL, DANDELION, INK, GROUND, GALLERY_SIZE
-from style import load_coco_photo, downsample, to_uint8
+from style import load_coco_photo, crop_to_gallery, downsample, to_uint8
 
 
 def draw_proposals(photo, num_boxes, H, W):
@@ -18,6 +18,7 @@ def draw_proposals(photo, num_boxes, H, W):
         color = palette[box_arg % len(palette)]
         image = paz.draw.box(image, box.tolist(), to_uint8(GROUND), 7)
         image = paz.draw.box(image, box.tolist(), color, 4)
+    image = crop_to_gallery(image, (0, 30), photo.shape[1])
     return downsample(paz.image.normalize(image), (H, W))
 
 
