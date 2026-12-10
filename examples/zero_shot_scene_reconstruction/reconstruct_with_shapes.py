@@ -54,7 +54,7 @@ def build_parser():
     add("--image_shape_path", default="shape_trace", type=str)
     add("--round_path", default="round_images", type=str)
     add("--video_name", default="optimization", type=str)
-    add("--scene_views", default=360, type=int)
+    add("--scene_views", default=120, type=int)
     add("--video_FPS", default=32, type=int)
     add("--root", default="experiments", type=str)
     add("--label", default="optimized_shapes", type=str)
