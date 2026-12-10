@@ -1,4 +1,4 @@
-# COCO val2017 image 459662, CC BY 2.0
+# COCO val2017 image 211825, CC BY 2.0
 import argparse
 
 import paz
@@ -8,7 +8,7 @@ from gallery_ssd import draw_detections
 
 
 def draw_hands(photo, H, W):
-    detect = paz.applications.SSD512HandDetection(draw=False)
+    detect = paz.applications.SSD512HandDetection(0.8, draw=False)
     image = draw_detections(photo, *detect(photo), ["hand"])
     return downsample(paz.image.normalize(image), (H, W))
 
@@ -20,5 +20,5 @@ if __name__ == "__main__":
     parser.add_argument("--height", type=int, default=GALLERY_SIZE[0])
     parser.add_argument("--output", default="gallery_hand_detection.png")
     args = parser.parse_args()
-    image = draw_hands(load_coco_photo(459662), args.height, args.width)
+    image = draw_hands(load_coco_photo(211825), args.height, args.width)
     paz.image.write(args.output, image)

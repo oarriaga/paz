@@ -1,4 +1,4 @@
-# COCO val2017 image 137106, CC BY 2.0
+# COCO val2017 image 532690, CC BY 2.0
 import argparse
 
 import numpy as np
@@ -10,8 +10,7 @@ from style import load_coco_photo, crop_to_gallery, downsample, to_uint8
 
 
 def draw_hand_poses(photo, corner, width, H, W):
-    # The photo shows a right hand, which the model sees mirrored.
-    options = {"right_hand": True, "draw": False}
+    options = {"right_hand": False, "draw": False}
     estimate = paz.applications.SSD512MinimalHandPose(**options)
     boxes, all_keypoints2D, all_keypoints3D = estimate(photo)
     image = np.array(photo)
@@ -39,5 +38,5 @@ if __name__ == "__main__":
     parser.add_argument("--height", type=int, default=GALLERY_SIZE[0])
     parser.add_argument("--output", default="gallery_hand_pose.png")
     args = parser.parse_args()
-    args = load_coco_photo(137106), (180, 110), 360, args.height, args.width
+    args = load_coco_photo(532690), (228, 330), 300, args.height, args.width
     paz.image.write(parser.parse_args().output, draw_hand_poses(*args))

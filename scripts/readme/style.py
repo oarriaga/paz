@@ -53,7 +53,10 @@ def draw_tag(image, message, corner, color, scale):
     # Thick white text on a filled box stays legible at 280 pixels wide.
     text_args = message, cv2.FONT_HERSHEY_DUPLEX, scale, 2
     (width, height), baseline = cv2.getTextSize(*text_args)
-    x_min, y_min = corner
+    # Tags near the right edge move left to stay inside the image.
+    x_min = min(corner[0], image.shape[1] - width - 10)
+    y_min = corner[1]
+    corner = (x_min, y_min)
     x_max, y_max = x_min + width + 10, y_min + height + baseline + 8
     image = paz.draw.rectangle(image, corner, (x_max, y_max), color, -1)
     origin = (x_min + 5, y_max - baseline - 3)
