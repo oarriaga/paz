@@ -13,13 +13,13 @@ from hero import build_mirror_sphere
 
 def draw_frames(H, W, num_frames):
     shape = (2 * H, 2 * W)
-    intrinsics = paz.graphics.camera.compute_intrinsics(0.62, *shape)
+    intrinsics = paz.graphics.camera.compute_intrinsics(0.55, *shape)
     nodes = [build_sphere(), build_cube(), build_cone(), build_mirror_sphere()]
     # The orbit circles the origin, so the hero objects are centered on it.
-    center = paz.SE3.translation(jp.array([-0.1, 0.0, -1.1]))
+    center = paz.SE3.translation(jp.array([-0.1, 0.0, -1.15]))
     group = paz.graphics.Group(nodes, center)
     scene = paz.graphics.Scene([build_ground(), group])
-    eye = jp.array([0.0, 5.0, 10.5])
+    eye = jp.array([0.0, 6.0, 13.0])
     # The orbit ends where it starts, so one extra view is dropped.
     args = shape, intrinsics, scene, build_light(), True, eye, num_frames + 1
     frames = paz.graphics.render_orbit(*args)[:-1]
