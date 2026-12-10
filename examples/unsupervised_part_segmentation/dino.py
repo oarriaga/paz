@@ -1,31 +1,25 @@
-import numpy as np
-import keras
 import keras.ops as ops
+import numpy as np
+from paz.models.foundation.dinov2.models import DINOv2LargeFeatures
+from paz.models.foundation.depth_anything3.pretrained import download_weights
 
-def compute_features(model, image):
-    # Image is (H, W, 3). Add batch dimension.
-    image_tensor = ops.expand_dims(image, axis=0)
-    
-    # Inference
-    # The model call returns a dict if training=False?? 
-    # Let's check model code.
-    # vision_transformer.py:
-    # def call(self, x, masks=None, training=False):
-    #     ret = self.forward_features(x, masks=masks, training=training)
-    #     if training:
-    #         return { ... }
-    #     return self.head(ret["x_norm_clstoken"])
-    
-    # Wait, call() returns only class token output (head output) during inference!
-    # "return self.head(ret['x_norm_clstoken'])"
-    
-    # I need patch tokens.
-    # The PyTorch demo used: model.forward_features(image_tensor)["x_norm_patchtokens"]
-    
-    # The Keras model has a forward_features method.
-    features_dict = model.forward_features(image_tensor, training=False)
-    features = features_dict["x_norm_patchtokens"]
-    
-    # features shape: (B, N, D). Squeeze batch.
-    features = ops.squeeze(features, axis=0)
+
+def build_DINOv2(crop_shape):
+    model = DINOv2LargeFeatures((*crop_shape, 3), out_layers=(23,))
+    # The DINOv2-L encoder of Depth Anything 3 is the hosted DINOv2 weight
+    # set in paz; the depth head of the file is skipped.
+    model.load_weights(download_weights("da3_mono_large"), skip_mismatch=True)
+    return model
+
+
+def compute_DINOv2_features(model, image):
+    features = model.predict_on_batch(np.asarray(image)[None])[0]
+    return features.reshape(-1, features.shape[-1])
+
+
+def compute_DINOv3_features(model, image):
+    # The DINOv3 call returns the head output, so read the patch tokens.
+    image = ops.expand_dims(image, axis=0)
+    features = model.forward_features(image, training=False)
+    features = ops.squeeze(features["x_norm_patchtokens"], axis=0)
     return ops.convert_to_numpy(features)

@@ -1,13 +1,11 @@
 import numpy as np
 import paz
-from dino import compute_features
 from pca import apply_PCA, apply_masked_PCA
 
 
 def compute_aspect_shape(H, W, smaller_edge_size):
-    # assumes H is the smaller edge size
-    W = int((W / H) * smaller_edge_size)
-    return smaller_edge_size, W
+    scale = smaller_edge_size / min(H, W)
+    return round(H * scale), round(W * scale)
 
 
 def preprocess(image, crop_shape, mean, stdv):
@@ -42,22 +40,21 @@ def features_to_grid(features, crop_shape, patch_size, image_size):
     return np.reshape(features, (image_size, *grid_size, -1))
 
 
-def compute_joint_features(model, images, mean, stdv, crop_shape, patch_size):
+def compute_joint_features(compute_features, images, mean, stdv, crop_shape,
+                           patch_size):
     joint_features = []
     for image in images:
-        features = compute_features(
-            model, preprocess(image, crop_shape, mean, stdv)
-        )
-        joint_features.append(features)
+        image = preprocess(image, crop_shape, mean, stdv)
+        joint_features.append(compute_features(image))
     joint_features = np.concatenate(joint_features)
     return features_to_grid(joint_features, crop_shape, patch_size, len(images))
 
 
 def compute_foreground_masks(
-    model, size, patch_size, mean, stdv, threshold, images
+    compute_features, size, patch_size, mean, stdv, threshold, images
 ):
     joint_features = compute_joint_features(
-        model, images, mean, stdv, size, patch_size
+        compute_features, images, mean, stdv, size, patch_size
     )
     joint_features = apply_PCA(joint_features, 3)
     joint_features = paz.image.normalize_min_max(joint_features)
