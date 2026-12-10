@@ -9,11 +9,16 @@ from gallery_cage import build_deformation, draw_panel
 
 
 def draw_frames(H, W, num_frames):
-    deformation = build_deformation((H, W))
-    phases = np.arange(num_frames) / num_frames
+    # A narrower view than the gallery panels fills the wider frame.
+    deformation = build_deformation((H, W), 0.55)
+    # The twist eases in and back out, so the second half of the loop
+    # replays the first half in reverse.
+    phases = np.arange(num_frames // 2 + 1) / num_frames
     amounts = 0.5 - 0.5 * np.cos(2.0 * np.pi * phases)
-    frames = [draw_panel(deformation, amount, (H, W)) for amount in amounts]
-    return [paz.to_numpy(frame) for frame in frames]
+    frames = []
+    for amount in amounts:
+        frames.append(paz.to_numpy(draw_panel(deformation, amount, (H, W))))
+    return frames + frames[-2:0:-1]
 
 
 if __name__ == "__main__":

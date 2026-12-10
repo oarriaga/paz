@@ -7,6 +7,7 @@ import paz
 import trimesh
 from paz.graphics.mesh import Mesh, build_sphere, compute_vertex_normals
 from paz.graphics.mesh.silhouette import project_to_pixels
+from paz.graphics.camera import compute_intrinsics
 
 from style import GROUND, TEAL, CORAL, GALLERY_SIZE, BORDER
 from style import downsample, tile_panels, to_uint8
@@ -24,7 +25,7 @@ STRETCH = 0.3
 
 def draw_twists(H, W):
     shape = (H, (W - 2 * BORDER) // 3)
-    deform = build_deformation(shape)
+    deform = build_deformation(shape, 0.9)
     panels = []
     for amount, message in [(0.0, "rest"), (0.5, "half twist"), (1.0, "twist")]:
         panels.append(label(draw_panel(deform, amount, shape), message))
@@ -32,23 +33,23 @@ def draw_twists(H, W):
     return downsample(sheet / 255.0, (H, W))
 
 
-def build_deformation(shape):
+def build_deformation(shape, y_FOV):
     vertices, faces, _ = build_sphere(1.0, 4)
     vertices = vertices * jp.array([0.95, 1.55, 0.95])
     vertices = vertices + jp.array([0.0, 1.58, 0.0])
     cage, cage_faces = build_cage()
     weights = paz.cage.compute_mesh_weights(vertices, cage, cage_faces)
     colors = build_stripes(vertices)
-    render = jax.jit(paz.lock(render_mesh, shape, faces, colors))
-    return weights, cage, render
+    render = jax.jit(paz.lock(render_mesh, shape, y_FOV, faces, colors))
+    return weights, cage, render, y_FOV
 
 
 def draw_panel(deformation, amount, shape):
-    weights, cage, render = deformation
+    weights, cage, render, y_FOV = deformation
     moved_cage = twist_cage(cage, amount)
     vertices = paz.cage.control_mesh(weights, moved_cage)
     image = paz.to_numpy(render(vertices))
-    points = project(moved_cage, shape)
+    points = project(moved_cage, shape, y_FOV)
     args = image, points, build_cage_edges(), to_uint8(CORAL), 2, 3
     return paz.to_jax(paz.draw.mesh2D(*args, edge_scale=1.0))
 
@@ -104,15 +105,15 @@ def build_stripes(vertices):
     return teal * TEAL + (1.0 - teal) * GROUND
 
 
-def project(points, shape):
-    intrinsics = paz.graphics.camera.compute_intrinsics(0.9, *shape)
+def project(points, shape, y_FOV):
+    intrinsics = paz.graphics.camera.compute_intrinsics(y_FOV, *shape)
     points = paz.algebra.transform_points(build_camera_pose(), points)
     return np.asarray(project_to_pixels(points, intrinsics)[0]).astype(int)
 
 
-def render_mesh(vertices, shape, faces, colors):
+def render_mesh(vertices, shape, y_FOV, faces, colors):
     render_shape = (2 * shape[0], 2 * shape[1])
-    intrinsics = paz.graphics.camera.compute_intrinsics(0.9, *render_shape)
+    intrinsics = compute_intrinsics(y_FOV, *render_shape)
     material = paz.graphics.Material(jp.zeros(3), 0.45, 0.62, 0.2, 40.0)
     normals = compute_vertex_normals(vertices, faces)
     mesh_args = vertices, colors, jp.eye(4), material, faces, None
