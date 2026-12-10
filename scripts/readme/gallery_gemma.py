@@ -58,7 +58,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--width", type=int, default=GALLERY_SIZE[1])
     parser.add_argument("--height", type=int, default=GALLERY_SIZE[0])
-    parser.add_argument("--question", default="Describe this photo in one sentence.")
+    question = "Describe this photo in one sentence."
+    parser.add_argument("--question", default=question)
     parser.add_argument("--output", default="gallery_gemma.png")
     args = parser.parse_args()
     args = load_coco_photo(291791), args.question, args.height, args.width
