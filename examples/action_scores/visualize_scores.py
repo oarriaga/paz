@@ -13,14 +13,14 @@ from paz.models.clustering.kmeans import move_centers_to_means
 from paz.models.clustering.kmeans import assign_to_nearest
 
 sys.path.append(str(Path(__file__).parents[2] / "scripts" / "readme"))
-from style import GROUND, DANDELION, TEAL, CORAL, INK
+from style import GROUND, DANDELION, TEAL, CORAL, INK, BORDER
 from style import tile_panels, to_uint8, to_float
 
 CLASS_NAMES = ["plane", "auto", "bird", "cat", "deer"]
 CLASS_NAMES += ["dog", "frog", "horse", "ship", "truck"]
-IMAGE_SIZE = 136
-CAPTION_SIZE = 22
-HEADER_SIZE = 34
+MARGIN = 8
+HEADER_SIZE = 52
+CAPTION_SIZE = 52
 INK_RGB = to_uint8(INK)
 INK_FLOAT = to_float(INK)
 
@@ -35,44 +35,48 @@ def compute_action(scores):
     return scores.sum(axis=0)
 
 
-def draw_figure(images, class_args, scores, H, W, num_columns):
-    action = compute_action(scores)
+def draw_figure(images, class_args, action, H, W, num_columns):
     order = np.argsort(action)
-    hardest = order[::-1][:2 * num_columns]
-    easiest = order[:num_columns]
-    args = (images, class_args, action)
-    hard_grid = pad_width(draw_grid(*args, hardest, (2, num_columns)), W)
-    easy_grid = pad_width(draw_grid(*args, easiest, (1, num_columns)), W)
-    hard_header = draw_header("hardest test samples: label and action", W)
-    easy_header = draw_header("easiest test samples", W)
-    parts = [hard_header, hard_grid, easy_header, easy_grid]
-    plot_H = H - sum(len(part) for part in parts)
-    parts.append(draw_clusters(scores, action, plot_H, W))
-    return np.concatenate(parts, axis=0)
+    image_size = (W - 2 * MARGIN - (num_columns - 1) * BORDER) // num_columns
+    args = (images, class_args, action, image_size, W)
+    hardest = draw_row(*args, order[::-1][:num_columns], "hardest")
+    easiest = draw_row(*args, order[:num_columns], "easiest")
+    rows = np.concatenate([hardest, easiest], axis=0)
+    return np.concatenate([rows, build_strip(H - len(rows), W)], axis=0)
 
 
-def draw_grid(images, class_args, action, sample_args, grid):
+def draw_row(images, class_args, action, image_size, W, sample_args, title):
     panels = []
     for sample_arg in sample_args:
         class_name = CLASS_NAMES[class_args[sample_arg]]
-        caption = f"{class_name} {action[sample_arg]:.2f}"
-        panels.append(draw_sample(images[sample_arg], caption))
-    return tile_panels(jp.array(panels), grid)
+        caption = f"{class_name} {format_action(action[sample_arg])}"
+        panels.append(draw_sample(images[sample_arg], caption, image_size))
+    grid = tile_panels(jp.array(panels), (1, len(panels)))
+    return np.concatenate([draw_header(title, W), pad_width(grid, W)])
 
 
-def draw_sample(image, caption):
-    image = paz.image.resize(image / 255.0, (IMAGE_SIZE, IMAGE_SIZE))
+def format_action(action):
+    if action < 10.0:
+        text = f"{action:.2f}"
+    else:
+        text = f"{action:.0f}"
+    return text
+
+
+def draw_sample(image, caption, image_size):
+    shape = (image_size, image_size)
+    image = paz.image.resize(image / 255.0, shape, "cubic")
     image = paz.to_numpy(paz.image.denormalize(jp.clip(image, 0.0, 1.0)))
-    strip = build_strip(CAPTION_SIZE, IMAGE_SIZE)
-    point = (6, CAPTION_SIZE - 6)
-    strip = paz.draw.text(strip, caption, point, 0.5, INK_RGB, 1)
+    strip = build_strip(CAPTION_SIZE, image_size)
+    point = (6, CAPTION_SIZE - 16)
+    strip = paz.draw.text(strip, caption, point, 0.95, INK_RGB, 2)
     return np.concatenate([image, strip], axis=0)
 
 
 def draw_header(message, W):
     header = build_strip(HEADER_SIZE, W)
-    point = (16, HEADER_SIZE - 10)
-    return paz.draw.text(header, message, point, 0.65, INK_RGB, 1)
+    point = (MARGIN + 6, HEADER_SIZE - 14)
+    return paz.draw.text(header, message, point, 1.1, INK_RGB, 2)
 
 
 def pad_width(image, W):
@@ -143,12 +147,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--scores", default="experiments/scores.hdf5")
     parser.add_argument("--output", default="action_scores.png")
-    parser.add_argument("--num_columns", default=9, type=int)
+    parser.add_argument("--curves_output", default="action_curves.png")
+    parser.add_argument("--num_columns", default=6, type=int)
     parser.add_argument("--width", default=1280, type=int)
-    parser.add_argument("--height", default=960, type=int)
+    parser.add_argument("--height", default=640, type=int)
     args = parser.parse_args()
     scores = load_scores(args.scores)
+    action = compute_action(scores)
     images, labels = keras.datasets.cifar10.load_data()[1]
     class_args = labels[: scores.shape[1], 0]
-    figure_args = (images, class_args, scores, args.height, args.width)
+    figure_args = (images, class_args, action, args.height, args.width)
     paz.image.write(args.output, draw_figure(*figure_args, args.num_columns))
+    curves = draw_clusters(scores, action, 480, args.width)
+    paz.image.write(args.curves_output, curves)

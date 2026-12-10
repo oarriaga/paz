@@ -29,11 +29,11 @@ needs no change to the model.
   residual block for every test sample in `features.hdf5` when training
   ends.
 - `visualize_scores.py` sums the stored losses over the epochs to get the
-  action of every test sample and draws `action_scores.png`: the 18
-  hardest samples with their true label and action, the 9 easiest, and
-  the per-sample loss curves clustered with K-Means (`k = 3`) into easy,
-  medium and hard, each cluster center shown with its three closest
-  curves.
+  action of every test sample. It draws `action_scores.png` with the 6
+  hardest and the 6 easiest test samples, each with its true label and
+  action, and `action_curves.png` with the per-sample loss curves
+  clustered with K-Means (`k = 3`) into easy, medium and hard, each
+  cluster center shown with its three closest curves.
 
 ## Run
 
@@ -41,12 +41,13 @@ needs no change to the model.
 cd examples/action_scores
 python3 train_classifier.py --root experiments --epochs 30
 python3 visualize_scores.py --scores experiments/scores.hdf5 \
-    --output action_scores.png
+    --output action_scores.png --curves_output action_curves.png
 ```
 
 Training writes `experiments/scores.hdf5`, `experiments/features.hdf5` and
 `experiments/log.csv`. With 30 epochs it reaches about 75% test accuracy;
-the visualization writes the 1280x960 figure above.
+the visualization writes the 1280x640 figure above and the 1280x480 loss
+curves.
 
 ## Reference
 
