@@ -1,6 +1,7 @@
-# The clip is https://github.com/openai/whisper/raw/main/tests/jfk.flac, a
-# public domain recording of the 1961 inaugural address of J. F. Kennedy
-# (a work of the U.S. federal government), converted to a WAV file.
+# The clip is 11.4 s to 18.6 s of the public domain LibriVox recording of
+# Pride and Prejudice, chapter 1, read by Karen Savage (archive.org item
+# pride_prejudice_krs_librivox, file pride_and_prejudice_01_austen.ogg),
+# converted to a WAV file.
 import argparse
 import textwrap
 
