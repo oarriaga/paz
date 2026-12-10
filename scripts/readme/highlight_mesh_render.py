@@ -35,12 +35,21 @@ def load_cow(mesh_directory):
     texture = paz.image.normalize(texture)
     pattern = paz.graphics.Pattern(jp.eye(4), paz.graphics.NO_PATTERN, texture)
     uvs = jp.array(np.asarray(mesh.visual.uv), dtype=jp.float32)
-    normals = compute_vertex_normals(vertices, faces)
+    normals = compute_seamless_normals(vertices, faces)
     material = paz.graphics.Material(jp.zeros(3), 0.35, 0.75, 0.15, 40.0)
     colors = jp.ones_like(vertices)
     edges = jp.array(mesh.edges_unique, dtype=jp.int32)
     args = vertices, colors, jp.eye(4), material, faces, edges
     return paz.graphics.Mesh(*args, pattern, uvs, normals)
+
+
+def compute_seamless_normals(vertices, faces):
+    # UV seams duplicate vertices; averaging over shared positions hides them.
+    args = dict(axis=0, return_inverse=True)
+    positions, inverse = np.unique(np.asarray(vertices), **args)
+    inverse = jp.array(inverse.reshape(-1))
+    normals = compute_vertex_normals(jp.array(positions), inverse[faces])
+    return normals[inverse]
 
 
 def place_on_ground(vertices):
@@ -58,10 +67,11 @@ def build_camera_pose():
 
 
 def build_key_light():
-    corner = jp.array([-18.0, 10.0, -3.5])
-    edge_1 = jp.array([6.0, 0.0, 0.0])
-    edge_2 = jp.array([0.0, 0.0, 6.0])
-    args = jp.ones(3), corner, edge_1, edge_2, 6, 6, jax.random.key(0)
+    corner = jp.array([-14.0, 11.0, -2.0])
+    edge_1 = jp.array([8.0, 0.0, 0.0])
+    edge_2 = jp.array([0.0, 0.0, 8.0])
+    intensity = jp.full(3, 0.85)
+    args = intensity, corner, edge_1, edge_2, 12, 12, jax.random.key(0)
     return paz.graphics.AreaLight(*args)
 
 
