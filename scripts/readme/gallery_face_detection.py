@@ -1,4 +1,4 @@
-# COCO val2017 image 412362, CC BY 2.0
+# COCO val2017 image 286553, CC BY 2.0
 import argparse
 
 import numpy as np
@@ -9,7 +9,7 @@ from style import load_coco_photo, crop_to_gallery, downsample, to_uint8
 from style import draw_tagged_box
 
 
-def draw_faces_and_eyes(photo, H, W):
+def draw_faces_and_eyes(photo, corner, width, H, W):
     detect_faces = paz.applications.HaarCascadeFrontalFaceDetector(draw=False)
     detect_eyes = paz.applications.HaarCascadeEyeDetector(1.1, draw=False)
     faces = detect_boxes(detect_faces, photo)
@@ -18,7 +18,7 @@ def draw_faces_and_eyes(photo, H, W):
     for face in faces:
         image = draw_tagged_box(image, face, "face", to_uint8(CORAL))
     # Cropping after detecting keeps the cascade on the photo it was shown.
-    image = crop_to_gallery(image, (0, 0), 640)
+    image = crop_to_gallery(image, corner, width)
     return downsample(paz.image.normalize(image), (H, W))
 
 
@@ -43,6 +43,5 @@ if __name__ == "__main__":
     parser.add_argument("--height", type=int, default=GALLERY_SIZE[0])
     parser.add_argument("--output", default="gallery_face_detection.png")
     args = parser.parse_args()
-    photo = load_coco_photo(412362)
-    image = draw_faces_and_eyes(photo, args.height, args.width)
-    paz.image.write(args.output, image)
+    args = load_coco_photo(286553), (0, 0), 640, args.height, args.width
+    paz.image.write(parser.parse_args().output, draw_faces_and_eyes(*args))
