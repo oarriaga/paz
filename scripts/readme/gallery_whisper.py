@@ -7,9 +7,11 @@ import textwrap
 import numpy as np
 import paz
 import paz.utils.plot as plot
+from matplotlib.patches import FancyBboxPatch
 from paz.models.foundation.whisper.model import WhisperFrontend
 
-from style import GROUND, DANDELION, TEAL, INK, GALLERY_SIZE, to_float
+from style import GROUND, DANDELION, TEAL, CORAL, INK, GALLERY_SIZE
+from style import to_float
 from tile_foundation import color_ramp
 
 
@@ -17,21 +19,30 @@ def draw_transcription(waveform, sample_rate, H, W):
     transcribe = paz.applications.TranscribeWhisperTinyEN(emit=ignore)
     text = transcribe(waveform, sample_rate).strip()
     print(text)
-    waveform = to_mono_16kHz(waveform, sample_rate)
-    figure, axes = plot.subplots(2, 1, figsize=(W / 100, H / 100), dpi=100)
-    figure.set_facecolor(to_float(GROUND))
-    axes[0].set_position([0.04, 0.55, 0.92, 0.40])
-    axes[1].set_position([0.04, 0.03, 0.92, 0.48])
-    for axis in axes:
-        axis.set_axis_off()
-    draw_spectrogram(axes[0], waveform)
-    draw_tag(axes[0], "whisper tiny.en")
-    draw_text(axes[1], text)
+    figure, axis = build_canvas(H, W)
+    # The spectrogram fills the top band; the model sits on its lower edge.
+    spectrogram = figure.add_axes([0.0, 0.52, 1.0, 0.48])
+    spectrogram.set_axis_off()
+    draw_spectrogram(spectrogram, to_mono_16kHz(waveform, sample_rate))
+    draw_pill(axis, (0.5, 0.52), (0.38, 0.09), "Whisper tiny.en")
+    draw_arrow(axis, (0.5, 0.47), (0.5, 0.40))
+    draw_quote(axis, (0.5, 0.20), text)
     return figure
 
 
 def ignore(token_id):
     return None
+
+
+def build_canvas(H, W):
+    figure, axis = plot.subplots(figsize=(W / 100, H / 100), dpi=100)
+    figure.set_facecolor(to_float(GROUND))
+    axis.set_position([0.0, 0.0, 1.0, 1.0])
+    plot.set_limits(axis, x=(0.0, 1.0), y=(0.0, 1.0))
+    axis.set_axis_off()
+    # Drawn above the spectrogram, which is added later.
+    axis.set_zorder(2)
+    return figure, axis
 
 
 def to_mono_16kHz(waveform, sample_rate):
@@ -49,20 +60,29 @@ def draw_spectrogram(axis, waveform):
     axis.imshow(np.asarray(image), aspect="auto", interpolation="bilinear")
 
 
-def draw_tag(axis, message):
-    # Drawn like `style.draw_tag`: white text on a filled box.
-    box = {"boxstyle": "square,pad=0.35", "edgecolor": "none"}
-    box["facecolor"] = to_float(INK)
-    kwargs = {"fontsize": 13, "color": "white", "weight": "bold"}
-    kwargs.update({"transform": axis.transAxes, "va": "top", "bbox": box})
-    axis.text(0.0, 1.0, message, **kwargs)
+def draw_pill(axis, center, size, message):
+    (x, y), (width, height) = center, size
+    style = f"round,pad=0.0,rounding_size={height / 2}"
+    corner = (x - width / 2, y - height / 2)
+    patch = FancyBboxPatch(corner, width, height, boxstyle=style)
+    patch.set(facecolor=to_float(INK), edgecolor="none", zorder=3)
+    axis.add_patch(patch)
+    kwargs = {"ha": "center", "va": "center", "color": "white"}
+    kwargs.update({"fontsize": 14, "weight": "bold", "zorder": 4})
+    axis.text(x, y, message, **kwargs)
 
 
-def draw_text(axis, text):
-    lines = "\n".join(textwrap.wrap(text, 42))
-    kwargs = {"fontsize": 18, "family": "serif", "linespacing": 1.35}
-    kwargs.update({"color": to_float(INK), "va": "center"})
-    axis.text(0.0, 0.5, lines, **kwargs)
+def draw_arrow(axis, start, end):
+    head = "-|>,head_length=0.6,head_width=0.35"
+    properties = {"arrowstyle": head, "color": to_float(CORAL), "lw": 2.5}
+    axis.annotate("", xy=end, xytext=start, arrowprops=properties)
+
+
+def draw_quote(axis, center, text):
+    lines = "\n".join(textwrap.wrap(f"“{text}”", 46))
+    kwargs = {"ha": "center", "va": "center", "multialignment": "center"}
+    kwargs.update({"fontsize": 15, "family": "serif", "linespacing": 1.4})
+    axis.text(*center, lines, color=to_float(INK), **kwargs)
 
 
 if __name__ == "__main__":
