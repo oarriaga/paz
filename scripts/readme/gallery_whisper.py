@@ -20,13 +20,14 @@ def draw_transcription(waveform, sample_rate, H, W):
     text = transcribe(waveform, sample_rate).strip()
     print(text)
     figure, axis = build_canvas(H, W)
-    # The spectrogram fills the top band; the model sits on its lower edge.
-    spectrogram = figure.add_axes([0.0, 0.52, 1.0, 0.48])
+    # One side margin and equal gaps between audio, model and transcript.
+    spectrogram = figure.add_axes([0.055, 0.62, 0.89, 0.33])
     spectrogram.set_axis_off()
     draw_spectrogram(spectrogram, to_mono_16kHz(waveform, sample_rate))
-    draw_pill(axis, (0.5, 0.52), (0.38, 0.09), "Whisper tiny.en")
-    draw_arrow(axis, (0.5, 0.47), (0.5, 0.40))
-    draw_quote(axis, (0.5, 0.20), text)
+    draw_arrow(axis, (0.5, 0.60), (0.5, 0.55))
+    draw_pill(axis, (0.5, 0.49), (0.32, 0.08), "Whisper tiny.en")
+    draw_arrow(axis, (0.5, 0.43), (0.5, 0.38))
+    draw_quote(axis, (0.5, 0.205), text)
     return figure
 
 
@@ -73,15 +74,15 @@ def draw_pill(axis, center, size, message):
 
 
 def draw_arrow(axis, start, end):
-    head = "-|>,head_length=0.6,head_width=0.35"
-    properties = {"arrowstyle": head, "color": to_float(CORAL), "lw": 2.5}
+    head = "-|>,head_length=0.4,head_width=0.22"
+    properties = {"arrowstyle": head, "color": to_float(CORAL), "lw": 1.8}
     axis.annotate("", xy=end, xytext=start, arrowprops=properties)
 
 
 def draw_quote(axis, center, text):
     lines = "\n".join(textwrap.wrap(f"“{text}”", 46))
     kwargs = {"ha": "center", "va": "center", "multialignment": "center"}
-    kwargs.update({"fontsize": 15, "family": "serif", "linespacing": 1.4})
+    kwargs.update({"fontsize": 16, "family": "serif", "linespacing": 1.4})
     axis.text(*center, lines, color=to_float(INK), **kwargs)
 
 
