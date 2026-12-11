@@ -128,6 +128,24 @@ def build_A_on_Z(x):
     return crossbar + [(x + 4, 2, z) for z in range(-4, 2)]
 
 
+def build_folded(crossbar_y, leg_bottom, Z_x, extra_P, P_material):
+    # The P and A on one construction: a teal leg is the P's stem and the
+    # A's left leg, whose walls inside the A's counter stay yellow; the
+    # crossbar's tops, the apex top and the column's fronts above the
+    # crossbar are teal and outline the P's bowl.
+    leg = [(2, y, 0) for y in range(leg_bottom, 4)]
+    crossbar = [(x, crossbar_y, 0) for x in range(3, 6)]
+    heights = range(-2 - crossbar_y, 4 - crossbar_y)
+    column = [(6, crossbar_y, z) for z in heights]
+    inner = [cell for cell in leg if cell[1] > crossbar_y]
+    painted = [(cell, TOP, P_material) for cell in crossbar + column[-1:]]
+    for cell in column:
+        if cell[2] >= 1:
+            painted.append((cell, FRONT, P_material))
+    Z_cells = build_Z(Z_x, 4, 4)
+    return (leg + extra_P, Z_cells, crossbar + column, inner, painted)
+
+
 def build_bowl_walls(P_cells):
     # The right column of the P, whose free right faces turn yellow.
     right = max(x for x, _, _ in P_cells)
@@ -279,6 +297,19 @@ if __name__ == "__main__":
     }
     for name, painted in folded.items():
         design = ([], build_Z(5, 4, 4), A_folded, [], painted)
+        blocks = build_logo(design, seam, P_material, A_material)
+        image, _ = render_logo(blocks, args.size, *large)
+        paz.image.write(f"{directory}/logo_{name}.png", image)
+    # 2d makes the P of 2c_2 read first: a solid teal leg, the Z one cube
+    # right, and 2d_1 a top-left overhang and longer descender, 2d_2 a
+    # raised crossbar so the bowl sits in the upper half like a P's.
+    overhang = [(1, 3, 0)]
+    designs = {
+        "2d_1": build_folded(0, -3, 6, overhang, P_material),
+        "2d_2": build_folded(1, -3, 6, [], P_material),
+        "2d_3": build_folded(0, -2, 6, [], P_material),
+    }
+    for name, design in designs.items():
         blocks = build_logo(design, seam, P_material, A_material)
         image, _ = render_logo(blocks, args.size, *large)
         paz.image.write(f"{directory}/logo_{name}.png", image)
