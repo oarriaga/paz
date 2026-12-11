@@ -2,54 +2,70 @@ import argparse
 
 import jax
 import jax.numpy as jp
-import numpy as np
 import paz
 
-from style import GROUND, DANDELION, TEAL, CORAL, INK, downsample
+from style import TEAL, CORAL, INK, downsample
 
-# Drafts of a PAZ logo where the three letters live on different axes of
-# one voxel construction seen in an isometric view.
-P = ["XXXX.", "X...X", "X...X", "XXXX.", "X....", "X....", "X...."]
-Z = ["XXXXX", "....X", "...X.", "..X..", ".X...", "X....", "XXXXX"]
-A = [".XXX.", "X...X", "X...X", "XXXXX", "X...X", "X...X", "X...X"]
-# The trip-let needs a square P and a flat topped A to keep every
-# projection exact.
-P_SQUARE = ["XXXXX", "X...X", "X...X", "XXXXX", "X....", "X....", "X...."]
-A_SQUARE = ["XXXXX", "X...X", "XXXXX", "X...X", "X...X"]
+# A PAZ logo on the inside of a cube corner seen from above: P stands on
+# the left wall and Z on the right wall, and their top bars run on to the
+# corner as the two legs of an A that is never drawn as a letter.
+P_TALL = ["XXX", "X.X", "XXX", "X..", "X.."]
+Z_TALL = ["XXX", "..X", ".X.", "X..", "XXX"]
 
 
-def render_isometric(nodes, lights, target, size, H, W):
+def render_logo(blocks, elevation, azimuth, size, H, W):
     shape = (2 * H, 2 * W)
     distance = 400.0
     y_FOV = 2.0 * jp.arctan(size / (2.0 * distance))
     intrinsics = paz.graphics.camera.compute_intrinsics(y_FOV, *shape)
-    camera = build_camera(distance, jp.array(target))
-    args = shape, intrinsics, camera, paz.graphics.Scene(nodes), None
-    args += lights, (1, 1), 2**12, True
+    camera = build_camera(distance, elevation, azimuth, jp.zeros(3))
+    target = compute_center(blocks, camera)
+    camera = build_camera(distance, elevation, azimuth, target)
+    args = shape, intrinsics, camera, paz.graphics.Scene(blocks), None
+    args += build_sun(), (1, 1), 2**12
     image, _ = jax.jit(paz.lock(paz.graphics.render, *args))()
     return downsample(image, (H, W))
 
 
-def build_camera(distance, target):
-    direction = paz.algebra.normalize(jp.array([1.0, 1.0, 1.0]))
-    eye = target + distance * direction
+def compute_center(blocks, camera):
+    # The middle of the blocks on screen, so the margins come out even.
+    positions = jp.stack([block.transform[:3, 3] for block in blocks])
+    screen = positions @ camera[:2, :3].T
+    middle = (jp.min(screen, axis=0) + jp.max(screen, axis=0)) / 2.0
+    return middle @ camera[:2, :3]
+
+
+def build_camera(distance, elevation, azimuth, target):
+    x = jp.cos(elevation) * jp.sin(azimuth)
+    z = jp.cos(elevation) * jp.cos(azimuth)
+    eye = target + distance * jp.array([x, jp.sin(elevation), z])
     return paz.SE3.view_transform(eye, target, jp.array([0.0, 1.0, 0.0]))
 
 
-def build_sun(direction, intensity=1.0):
-    position = 1000.0 * paz.algebra.normalize(jp.array(direction))
-    return paz.graphics.PointLight(jp.full(3, intensity), position)
+def build_sun():
+    # A distant light gives each cube face one flat tone: light tops,
+    # middle left faces and dark right faces.
+    position = 1000.0 * paz.algebra.normalize(jp.array([0.35, 1.0, 0.6]))
+    return paz.graphics.PointLight(jp.ones(3), position)
 
 
-def build_block(position, material, size=0.5):
-    shift = paz.SE3.translation(jp.array(position, dtype=float))
-    pose = shift @ paz.SE3.scaling(jp.full(3, size))
-    return paz.graphics.Cube(pose, material)
-
-
-def build_flat(color, ambient):
-    # The renderer adds the ambient term once per light.
-    return paz.graphics.Material(color, ambient, 0.6, 0.0, 1.0)
+def build_corner(P, Z, gap, crossbar):
+    # The crossbar colors run across the top plane from the P leg to the
+    # Z leg, one cell from the corner per color plus one.
+    cells = {}
+    width, top = len(P[0]), len(P) - 1
+    for y, column in to_cells(P):
+        cells[(0, y, gap + width - 1 - column)] = TEAL
+    for y, column in to_cells(Z):
+        cells[(gap + column, y, 0)] = CORAL
+    for step in range(1, gap):
+        cells[(0, top, step)] = TEAL
+        cells[(step, top, 0)] = CORAL
+    cells[(0, top, 0)] = INK
+    reach = len(crossbar) + 1
+    for x, color in enumerate(crossbar, start=1):
+        cells[(x, top, reach - x)] = color
+    return [build_block(cell, color) for cell, color in cells.items()]
 
 
 def to_cells(bitmap):
@@ -61,76 +77,24 @@ def to_cells(bitmap):
     return cells
 
 
-def build_corner():
-    # P stands on the left wall and Z on the right wall of a cube corner,
-    # one column away from it. Their top bars run on to the corner as the
-    # legs of an A lying on the top plane, with a yellow crossbar.
-    blocks = {}
-    for y, column in to_cells(P):
-        blocks[(0, y, 5 - column)] = TEAL
-    for y, column in to_cells(Z):
-        blocks[(column + 1, y, 0)] = CORAL
-    for step in range(2):
-        blocks[(0, 6, step)] = TEAL
-        blocks[(step, 6, 0)] = CORAL
-    for cell in [(1, 6, 3), (2, 6, 2), (3, 6, 1)]:
-        blocks[cell] = DANDELION
-    nodes = []
-    for cell, color in blocks.items():
-        nodes.append(build_block(cell, build_flat(color, 0.45)))
-    return nodes, [build_sun([0.35, 1.0, 0.6])]
-
-
-def build_triplet():
-    # One solid whose shadows read P on the left wall, Z on the right wall
-    # and A on the floor; each wall is lit only by the light facing it.
-    nodes = []
-    for x, y, z in np.argwhere(compute_solid()):
-        position = (x + 0.5, y + 0.5, z + 0.5)
-        nodes.append(build_block(position, build_flat(INK, 0.15)))
-    nodes += build_walls()
-    lights = [build_sun([0.0, 0.0, 1.0]), build_sun([1.0, 0.0, 0.0])]
-    return nodes, lights + [build_sun([0.0, 1.0, 0.0])]
-
-
-def compute_solid():
-    # Indexed as (x, y, z): the left wall sees (y, z) with z growing to
-    # the viewer's left, the right wall sees (y, x) and the floor (x, z).
-    P_wall = to_mask(P_SQUARE)[:, ::-1]
-    Z_wall = to_mask(Z)
-    A_floor = to_mask(A_SQUARE[::-1])[:, ::-1]
-    solid = P_wall[None, :, :] & Z_wall.T[:, :, None]
-    return solid & A_floor[:, None, :]
-
-
-def to_mask(bitmap):
-    mask = np.array([[mark == "X" for mark in line] for line in bitmap])
-    return mask[::-1]
-
-
-def build_walls():
-    walls = []
-    right = (CORAL, paz.SE3.rotation_x(jp.pi / 2), [0.0, 0.0, -8.0])
-    left = (TEAL, paz.SE3.rotation_z(-jp.pi / 2), [-7.0, 0.0, 0.0])
-    floor = (DANDELION, paz.SE3.identity(), [0.0, -5.0, 0.0])
-    for color, rotation, shift in [right, left, floor]:
-        color = 0.7 * color + 0.3 * GROUND
-        material = build_flat(color, 0.12)
-        pose = paz.SE3.translation(jp.array(shift)) @ rotation
-        walls.append(paz.graphics.Plane(pose, material))
-    return walls
+def build_block(position, color):
+    shift = paz.SE3.translation(jp.array(position, dtype=float))
+    pose = shift @ paz.SE3.scaling(jp.full(3, 0.5))
+    material = paz.graphics.Material(color, 0.25, 0.85, 0.0, 1.0)
+    return paz.graphics.Cube(pose, material)
 
 
 if __name__ == "__main__":
-    description = "Render drafts of the PAZ logo"
+    description = "Render the PAZ logo drafts"
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--width", type=int, default=640)
     parser.add_argument("--height", type=int, default=480)
     parser.add_argument("--directory", default=".")
     args = parser.parse_args()
     shape = (args.height, args.width)
-    drafts = [("1", build_corner(), [2.5, 3.6, 2.5], 11.5)]
-    drafts.append(("2", build_triplet(), [-1.0, -0.5, -1.0], 20.0))
-    for name, (nodes, lights), target, size in drafts:
-        image = render_isometric(nodes, lights, target, size, *shape)
+    ink = build_corner(P_TALL, Z_TALL, 4, [INK, INK, INK])
+    split = build_corner(P_TALL, Z_TALL, 4, [TEAL, CORAL])
+    drafts = [("1", ink, 11.5), ("2", split, 11.5)]
+    for name, blocks, size in drafts:
+        image = render_logo(blocks, jp.deg2rad(55.0), jp.pi / 4, size, *shape)
         paz.image.write(f"{args.directory}/logo_{name}.png", image)
