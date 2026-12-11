@@ -16,21 +16,19 @@ from gallery_phong_realism import label
 
 # A cage of stacked square rings twists a striped ellipsoid through its
 # mean value coordinates: the rings turn more the higher they are.
-NUM_RINGS = 5
+NUM_RINGS = 9
 HALF_WIDTH = 1.0
 HEIGHT = 3.2
-TWIST = jp.deg2rad(120.0)
+TWIST = jp.deg2rad(300.0)
 STRETCH = 0.3
 
 
 def draw_twists(H, W):
-    shape = (H, (W - 2 * BORDER) // 3)
+    shape = (H, (W - BORDER) // 2)
     deform = build_deformation(shape, 0.9)
-    panels = []
-    for amount, message in [(0.0, "rest"), (0.5, "half twist"), (1.0, "twist")]:
-        panels.append(label(draw_panel(deform, amount, shape), message))
-    sheet = tile_panels(np.stack(panels), (1, 3))
-    return downsample(sheet / 255.0, (H, W))
+    rest = label(draw_panel(deform, 0.0, shape), "rest")
+    twisted = label(draw_panel(deform, 1.0, shape), "300 degree twist")
+    return tile_panels(np.stack([rest, twisted]), (1, 2))
 
 
 def build_deformation(shape, y_FOV):
@@ -79,13 +77,15 @@ def build_cage_faces():
 
 
 def build_cage_edges():
+    # Only the corner lines and the end squares are drawn; the corner lines
+    # turn into spirals that show the twist.
+    top = 4 * (NUM_RINGS - 1)
     edges = []
-    for ring in range(NUM_RINGS):
-        for corner in range(4):
-            start = 4 * ring + corner
-            edges.append((start, 4 * ring + (corner + 1) % 4))
-            if ring < NUM_RINGS - 1:
-                edges.append((start, start + 4))
+    for corner in range(4):
+        edges += [(corner, (corner + 1) % 4)]
+        edges += [(top + corner, top + (corner + 1) % 4)]
+        for ring in range(NUM_RINGS - 1):
+            edges.append((4 * ring + corner, 4 * ring + corner + 4))
     return np.array(edges)
 
 

@@ -1,7 +1,6 @@
 import argparse
 
-from animation import write_gif
-from dither import dither_frames
+from webp import write_webp
 from gallery_phong_realism import render_levels, label, LABELS
 
 
@@ -15,7 +14,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--width", type=int, default=480)
     parser.add_argument("--height", type=int, default=360)
-    parser.add_argument("--output", default="phong_realism.gif")
+    parser.add_argument("--output", default="phong_realism.webp")
     args = parser.parse_args()
-    frames = dither_frames(draw_frames(args.height, args.width))
-    write_gif(frames, args.output, fps=1)
+    write_webp(draw_frames(args.height, args.width), args.output, fps=1)

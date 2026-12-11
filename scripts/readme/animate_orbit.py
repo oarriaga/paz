@@ -5,8 +5,7 @@ import jax.numpy as jp
 import paz
 
 from style import DANDELION, TEAL, CORAL, downsample
-from animation import write_gif
-from dither import dither_frames
+from webp import write_webp
 from hero import build_ground, rest_on_ground, build_matte
 
 
@@ -55,7 +54,7 @@ if __name__ == "__main__":
     parser.add_argument("--width", type=int, default=480)
     parser.add_argument("--height", type=int, default=360)
     parser.add_argument("--num_frames", type=int, default=36)
-    parser.add_argument("--output", default="orbit.gif")
+    parser.add_argument("--output", default="orbit.webp")
     args = parser.parse_args()
     frames = draw_frames(args.height, args.width, args.num_frames)
-    write_gif(dither_frames(frames), args.output)
+    write_webp(frames, args.output)

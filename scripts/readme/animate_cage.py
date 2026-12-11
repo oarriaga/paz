@@ -4,7 +4,6 @@ import numpy as np
 import paz
 
 from animation import write_gif
-from dither import dither_frames
 from gallery_cage import build_deformation, draw_panel
 
 
@@ -30,4 +29,4 @@ if __name__ == "__main__":
     parser.add_argument("--output", default="cage_twist.gif")
     args = parser.parse_args()
     frames = draw_frames(args.height, args.width, args.num_frames)
-    write_gif(dither_frames(frames), args.output, fps=10)
+    write_gif(frames, args.output, fps=10)
