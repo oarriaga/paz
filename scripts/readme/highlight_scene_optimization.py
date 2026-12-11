@@ -6,6 +6,7 @@ import jax.numpy as jp
 import numpy as np
 import optax
 import paz
+from jax.scipy.special import logit
 
 from animation import write_gif
 from dither import dither_frames
@@ -13,6 +14,8 @@ from style import GROUND, DANDELION, TEAL, CORAL, INK, BORDER
 from style import downsample, tile_panels, to_uint8
 from hero import build_ground, rest_on_ground
 
+# Colors and specular are stored as logits so they stay in (0, 1) without a
+# clip, whose zero gradient outside the range would freeze them.
 Parameters = namedtuple("Parameters", ["colors", "specular", "light"])
 LIGHT_SCALE = 20.0
 
@@ -33,14 +36,17 @@ def animate_optimization(H, W, num_steps, num_frames, num_hold):
 
 
 def build_target():
-    colors = jp.stack([TEAL, CORAL, DANDELION])
+    colors = logit(jp.stack([TEAL, CORAL, DANDELION]))
+    specular = logit(jp.array([0.9, 0.05, 0.4]))
     light = jp.array([-14.0, 12.0, -3.5]) / LIGHT_SCALE
-    return Parameters(colors, jp.array([0.9, 0.05, 0.4]), light)
+    return Parameters(colors, specular, light)
 
 
 def build_guess():
+    colors = logit(jp.full((3, 3), 0.55))
+    specular = logit(jp.full(3, 0.02))
     light = jp.array([10.0, 12.0, 6.0]) / LIGHT_SCALE
-    return Parameters(jp.full((3, 3), 0.55), jp.zeros(3), light)
+    return Parameters(colors, specular, light)
 
 
 def fit(render, target_image, num_steps):
@@ -49,7 +55,8 @@ def fit(render, target_image, num_steps):
 
     trace = []
     callbacks = [paz.optimization.TraceParameters(trace)]
-    args = build_guess(), compute_loss, optax.adam(0.03), num_steps
+    learning_rate = optax.cosine_decay_schedule(0.05, num_steps)
+    args = build_guess(), compute_loss, optax.adam(learning_rate), num_steps
     _, _, history = paz.optimization.minimize(*args, callbacks=callbacks)
     jax.effects_barrier()
     losses = paz.optimization.history.trim_trace(history).losses
@@ -124,9 +131,10 @@ def build_key_light(corner):
 
 def build_scene(parameters):
     materials = []
-    for color, specular in zip(parameters.colors, parameters.specular):
-        color = jp.clip(color, 0.0, 1.0)
-        args = color, 0.3, 0.7, jp.clip(specular, 0.0, 1.0), 60.0
+    colors = jax.nn.sigmoid(parameters.colors)
+    speculars = jax.nn.sigmoid(parameters.specular)
+    for color, specular in zip(colors, speculars):
+        args = color, 0.3, 0.7, specular, 60.0
         materials.append(paz.graphics.Material(*args))
     sphere_pose = rest_on_ground(-1.9, 0.0, jp.full(3, 1.0))
     cube_pose = rest_on_ground(0.6, -0.8, jp.full(3, 0.8))
