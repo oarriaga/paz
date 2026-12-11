@@ -182,18 +182,25 @@ if __name__ == "__main__":
     directory = args.directory
     # Designs 2: the A between P and Z, its column in front of the Z's
     # diagonal and a foot of two or one cubes. Designs 3: the A right of
-    # the Z, and one more Z cube joins the Z's top to the P, either as a
-    # step of the top bar onto the P's corner or beside the P's bowl.
+    # the Z. In 3b one more Z cube joins the Z's top to the P's bowl; in
+    # 3a and 3c the P moves one step back and down, so its right column
+    # runs edge to edge along the Z's diagonal, and the Z's top bar ends
+    # beside the P's corner (3a) or covers it (3c).
     P_cells = to_cells(P, (0, 0, 0))
+    P_back = to_cells(P, (0, 1, -1))
     walls = build_bowl_walls(P_cells)
     short_foot = build_A_on_P([(3, -1, 0)])
     straight_foot = build_A_on_P([(2, -1, 0), (2, -2, 0)])
-    Z_right, A_right = build_Z(3, 3, 4), build_A_on_Z(3)
+    A_right = build_A_on_Z(3)
     seam, P_material = 0.494, build_letter_material(TEAL)
     A_material = build_letter_material(DANDELION)
-    joined = {"3a": [(3, 2, 1)], "3b": [(3, 2, 0)]}
-    for name, extra in joined.items():
-        design = (P_cells, Z_right + extra, A_right, build_diagonal(3))
+    joined = {
+        "3a": (P_back, build_Z(3, 2, 4)),
+        "3b": (P_cells, build_Z(3, 3, 4) + [(3, 2, 0)]),
+        "3c": (P_back, build_Z(3, 3, 4)),
+    }
+    for name, (P_letter, Z_letter) in joined.items():
+        design = (P_letter, Z_letter, A_right, build_diagonal(3))
         blocks = build_logo(design, seam, P_material, A_material)
         image, _ = render_logo(blocks, args.size, *shape)
         paz.image.write(f"{directory}/logo_{name}.png", image)
