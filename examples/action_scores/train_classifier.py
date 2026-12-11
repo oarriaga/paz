@@ -8,15 +8,14 @@ import numpy as np
 import keras
 
 import paz
-from paz.datasets import fer
 from callbacks import ScalarActionScore, FeatureExtractor
 
 
-class FERSequence(keras.utils.PyDataset):
+class ImageSequence(keras.utils.PyDataset):
     def __init__(self, images, labels, batch_size):
         super().__init__()
         self.images = np.asarray(images, "float32") / 255.0
-        self.labels = np.asarray(labels, "float32")
+        self.labels = keras.utils.to_categorical(labels, 10)
         self.batch_size = batch_size
 
     def __len__(self):
@@ -28,29 +27,35 @@ class FERSequence(keras.utils.PyDataset):
 
 
 def find_feature_layer(model):
-    adds = [layer.name for layer in model.layers
-            if layer.__class__.__name__ == "Add"]
-    return adds[-1]
+    names = [layer.name for layer in model.layers if is_add(layer)]
+    return names[-1]
+
+
+def is_add(layer):
+    return isinstance(layer, keras.layers.Add)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="FER + action scores")
+    parser = argparse.ArgumentParser(description="CIFAR10 + action scores")
     parser.add_argument("--root", default="experiments")
     parser.add_argument("--batch_size", default=32, type=int)
-    parser.add_argument("--epochs", default=100, type=int)
+    parser.add_argument("--epochs", default=30, type=int)
     args = parser.parse_args()
     os.makedirs(args.root, exist_ok=True)
-    train_images, train_labels = fer.load("train")
-    valid_images, valid_labels = fer.load("validation")
-    model = paz.models.MiniXception((48, 48, 1), len(fer.get_class_names()))
+    train_data, test_data = keras.datasets.cifar10.load_data()
+    model = paz.models.MiniXception((32, 32, 3), 10)
     model.compile("adam", "categorical_crossentropy", metrics=["accuracy"])
 
-    train = FERSequence(train_images, train_labels, args.batch_size)
-    valid = FERSequence(valid_images, valid_labels, args.batch_size)
-    scores = ScalarActionScore(train, [keras.losses.categorical_crossentropy],
-                               args.epochs, os.path.join(args.root, "scores.hdf5"))  # fmt: skip
-    features = FeatureExtractor(find_feature_layer(model), train,
-                                os.path.join(args.root, "features.hdf5"))
+    train = ImageSequence(*train_data, args.batch_size)
+    test = ImageSequence(*test_data, args.batch_size)
+    scores_path = os.path.join(args.root, "scores.hdf5")
+    evaluators = [keras.losses.categorical_crossentropy]
+    scores = ScalarActionScore(test, evaluators, args.epochs, scores_path)
+    features_path = os.path.join(args.root, "features.hdf5")
+    layer_name = find_feature_layer(model)
+    features = FeatureExtractor(layer_name, test, features_path)
     log = keras.callbacks.CSVLogger(os.path.join(args.root, "log.csv"))
-    model.fit(train, epochs=args.epochs, validation_data=valid,
-              callbacks=[log, scores, features])
+    plateau = keras.callbacks.ReduceLROnPlateau(patience=2)
+    callbacks = [log, plateau, scores, features]
+    kwargs = {"validation_data": test, "callbacks": callbacks}
+    model.fit(train, epochs=args.epochs, **kwargs)
