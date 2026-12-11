@@ -2,126 +2,135 @@ import argparse
 
 import jax
 import jax.numpy as jp
+import numpy as np
 import paz
 
-from style import DANDELION, TEAL, CORAL, downsample
-from hero import build_ground, build_matte
+from style import GROUND, DANDELION, TEAL, CORAL, INK, downsample
 
-# Three drafts of a PAZ wordmark built from rendered solids: voxel cubes,
-# tubes with round joints, and flat extruded strokes.
-COLORS = [TEAL, CORAL, DANDELION]
-BITMAPS = [["XXXX.", "X...X", "X...X", "XXXX.", "X....", "X....", "X...."],
-           [".XXX.", "X...X", "X...X", "XXXXX", "X...X", "X...X", "X...X"],
-           ["XXXXX", "....X", "...X.", "..X..", ".X...", "X....", "XXXXX"]]
-STROKES = [[(0, 0), (0, 6), (2.6, 6), (3.6, 5), (3.6, 4), (2.6, 3), (0, 3)],
-           [(0, 0), (2, 6), (4, 0)], [(0.75, 2.2), (3.25, 2.2)],
-           [(0, 6), (4, 6), (0, 0), (4, 0)]]
-STROKE_LETTERS = [0, 1, 1, 2]
+# Drafts of a PAZ logo where the three letters live on different axes of
+# one voxel construction seen in an isometric view.
+P = ["XXXX.", "X...X", "X...X", "XXXX.", "X....", "X....", "X...."]
+Z = ["XXXXX", "....X", "...X.", "..X..", ".X...", "X....", "XXXXX"]
+A = [".XXX.", "X...X", "X...X", "XXXXX", "X...X", "X...X", "X...X"]
+# The trip-let needs a square P and a flat topped A to keep every
+# projection exact.
+P_SQUARE = ["XXXXX", "X...X", "X...X", "XXXXX", "X....", "X....", "X...."]
+A_SQUARE = ["XXXXX", "X...X", "XXXXX", "X...X", "X...X"]
 
 
-def render_logo(shapes, H, W):
+def render_isometric(nodes, lights, target, size, H, W):
     shape = (2 * H, 2 * W)
-    intrinsics = paz.graphics.camera.compute_intrinsics(0.25, *shape)
-    target = jp.array([8.75, 3.4, 0.0])
-    eye = target + jp.array([3.0, 14.0, 38.0])
-    camera = paz.SE3.view_transform(eye, target, jp.array([0.0, 1.0, 0.0]))
-    scene = paz.graphics.Scene([build_ground()] + shapes)
-    args = shape, intrinsics, camera, scene, None, build_light(), (1, 1)
-    image, _ = jax.jit(paz.lock(paz.graphics.render, *args, 2**12, True))()
+    distance = 400.0
+    y_FOV = 2.0 * jp.arctan(size / (2.0 * distance))
+    intrinsics = paz.graphics.camera.compute_intrinsics(y_FOV, *shape)
+    camera = build_camera(distance, jp.array(target))
+    args = shape, intrinsics, camera, paz.graphics.Scene(nodes), None
+    args += lights, (1, 1), 2**12, True
+    image, _ = jax.jit(paz.lock(paz.graphics.render, *args))()
     return downsample(image, (H, W))
 
 
-def build_light():
-    corner, edges = jp.array([2.0, 30.0, 8.0]), 6.0 * jp.eye(3)
-    args = jp.full(3, 0.8), corner, edges[0], edges[2], 6, 6
-    return paz.graphics.AreaLight(*args, jax.random.key(0))
+def build_camera(distance, target):
+    direction = paz.algebra.normalize(jp.array([1.0, 1.0, 1.0]))
+    eye = target + distance * direction
+    return paz.SE3.view_transform(eye, target, jp.array([0.0, 1.0, 0.0]))
 
 
-def build_voxels():
-    cubes = []
-    for letter, bitmap in enumerate(BITMAPS):
-        for row, line in enumerate(bitmap):
-            for column, mark in enumerate(line):
-                if mark == "X":
-                    x = 6.0 * letter + column + 0.5
-                    cubes.append(build_voxel(x, 6.5 - row, letter))
-    return cubes
+def build_sun(direction, intensity=1.0):
+    position = 1000.0 * paz.algebra.normalize(jp.array(direction))
+    return paz.graphics.PointLight(jp.full(3, intensity), position)
 
 
-def build_voxel(x, y, letter):
-    shift = paz.SE3.translation(jp.array([x, y, 0.0]))
-    pose = shift @ paz.SE3.scaling(jp.full(3, 0.46))
-    return paz.graphics.Cube(pose, build_matte(COLORS[letter]))
-
-
-def build_tubes():
-    shapes = []
-    for points, letter in zip(STROKES, STROKE_LETTERS):
-        material = paz.graphics.Material(COLORS[letter], 0.35, 0.6, 0.6)
-        points = to_points(points, letter, 0.75)
-        for start, end in zip(points[:-1], points[1:]):
-            shapes.append(build_tube(start, end, material))
-        for point in points:
-            shapes.append(build_joint(point, material))
-    return shapes
-
-
-def build_blocks():
-    shapes = []
-    for points, letter in zip(STROKES, STROKE_LETTERS):
-        material = build_matte(COLORS[letter])
-        points = to_points(points, letter, 0.5)
-        for start, end in zip(points[:-1], points[1:]):
-            shapes.append(build_block(start, end, material))
-        for point in points:
-            shapes.append(build_round_joint(point, material))
-    return shapes
-
-
-def to_points(points, letter, lift):
-    shift = jp.array([6.0 * letter + 0.5, lift, 0.0])
-    return [jp.array([x, y, 0.0]) + shift for x, y in points]
-
-
-def build_tube(start, end, material, radius=0.42):
-    direction, length = paz.algebra.normalize_and_norm(end - start)
-    angle = jp.arctan2(direction[1], direction[0]) - jp.pi / 2.0
-    shift = paz.SE3.translation((start + end) / 2.0)
-    scale = paz.SE3.scaling(jp.array([radius, length / 2.0, radius]))
-    pose = shift @ paz.SE3.rotation_z(angle) @ scale
-    return paz.graphics.Cylinder(pose, material)
-
-
-def build_joint(point, material, radius=0.42):
-    pose = paz.SE3.translation(point) @ paz.SE3.scaling(jp.full(3, radius))
-    return paz.graphics.Sphere(pose, material)
-
-
-def build_block(start, end, material, half_width=0.5, depth=0.9):
-    direction, length = paz.algebra.normalize_and_norm(end - start)
-    angle = jp.arctan2(direction[1], direction[0])
-    half_length = length / 2.0
-    shift = paz.SE3.translation((start + end) / 2.0)
-    scale = paz.SE3.scaling(jp.array([half_length, half_width, depth]))
-    pose = shift @ paz.SE3.rotation_z(angle) @ scale
+def build_block(position, material, size=0.5):
+    shift = paz.SE3.translation(jp.array(position, dtype=float))
+    pose = shift @ paz.SE3.scaling(jp.full(3, size))
     return paz.graphics.Cube(pose, material)
 
 
-def build_round_joint(point, material, radius=0.5, depth=0.9):
-    scale = paz.SE3.scaling(jp.array([radius, depth, radius]))
-    pose = paz.SE3.translation(point) @ paz.SE3.rotation_x(jp.pi / 2.0)
-    return paz.graphics.Cylinder(pose @ scale, material)
+def build_flat(color, ambient):
+    # The renderer adds the ambient term once per light.
+    return paz.graphics.Material(color, ambient, 0.6, 0.0, 1.0)
+
+
+def to_cells(bitmap):
+    cells = []
+    for row, line in enumerate(bitmap):
+        for column, mark in enumerate(line):
+            if mark == "X":
+                cells.append((len(bitmap) - 1 - row, column))
+    return cells
+
+
+def build_corner():
+    # P stands on the left wall and Z on the right wall of a cube corner,
+    # one column away from it. Their top bars run on to the corner as the
+    # legs of an A lying on the top plane, with a yellow crossbar.
+    blocks = {}
+    for y, column in to_cells(P):
+        blocks[(0, y, 5 - column)] = TEAL
+    for y, column in to_cells(Z):
+        blocks[(column + 1, y, 0)] = CORAL
+    for step in range(2):
+        blocks[(0, 6, step)] = TEAL
+        blocks[(step, 6, 0)] = CORAL
+    for cell in [(1, 6, 3), (2, 6, 2), (3, 6, 1)]:
+        blocks[cell] = DANDELION
+    nodes = []
+    for cell, color in blocks.items():
+        nodes.append(build_block(cell, build_flat(color, 0.45)))
+    return nodes, [build_sun([0.35, 1.0, 0.6])]
+
+
+def build_triplet():
+    # One solid whose shadows read P on the left wall, Z on the right wall
+    # and A on the floor; each wall is lit only by the light facing it.
+    nodes = []
+    for x, y, z in np.argwhere(compute_solid()):
+        position = (x + 0.5, y + 0.5, z + 0.5)
+        nodes.append(build_block(position, build_flat(INK, 0.15)))
+    nodes += build_walls()
+    lights = [build_sun([0.0, 0.0, 1.0]), build_sun([1.0, 0.0, 0.0])]
+    return nodes, lights + [build_sun([0.0, 1.0, 0.0])]
+
+
+def compute_solid():
+    # Indexed as (x, y, z): the left wall sees (y, z) with z growing to
+    # the viewer's left, the right wall sees (y, x) and the floor (x, z).
+    P_wall = to_mask(P_SQUARE)[:, ::-1]
+    Z_wall = to_mask(Z)
+    A_floor = to_mask(A_SQUARE[::-1])[:, ::-1]
+    solid = P_wall[None, :, :] & Z_wall.T[:, :, None]
+    return solid & A_floor[:, None, :]
+
+
+def to_mask(bitmap):
+    mask = np.array([[mark == "X" for mark in line] for line in bitmap])
+    return mask[::-1]
+
+
+def build_walls():
+    walls = []
+    right = (CORAL, paz.SE3.rotation_x(jp.pi / 2), [0.0, 0.0, -8.0])
+    left = (TEAL, paz.SE3.rotation_z(-jp.pi / 2), [-7.0, 0.0, 0.0])
+    floor = (DANDELION, paz.SE3.identity(), [0.0, -5.0, 0.0])
+    for color, rotation, shift in [right, left, floor]:
+        color = 0.7 * color + 0.3 * GROUND
+        material = build_flat(color, 0.12)
+        pose = paz.SE3.translation(jp.array(shift)) @ rotation
+        walls.append(paz.graphics.Plane(pose, material))
+    return walls
 
 
 if __name__ == "__main__":
-    description = "Render three drafts of the PAZ wordmark"
+    description = "Render drafts of the PAZ logo"
     parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("--width", type=int, default=1280)
-    parser.add_argument("--height", type=int, default=400)
+    parser.add_argument("--width", type=int, default=640)
+    parser.add_argument("--height", type=int, default=480)
     parser.add_argument("--directory", default=".")
     args = parser.parse_args()
-    drafts = [("a", build_voxels()), ("b", build_tubes())]
-    drafts.append(("c", build_blocks()))
-    for name, shapes in drafts:
-        image = render_logo(shapes, args.height, args.width)
+    shape = (args.height, args.width)
+    drafts = [("1", build_corner(), [2.5, 3.6, 2.5], 11.5)]
+    drafts.append(("2", build_triplet(), [-1.0, -0.5, -1.0], 20.0))
+    for name, (nodes, lights), target, size in drafts:
+        image = render_isometric(nodes, lights, target, size, *shape)
         paz.image.write(f"{args.directory}/logo_{name}.png", image)
