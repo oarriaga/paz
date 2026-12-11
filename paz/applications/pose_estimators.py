@@ -125,9 +125,9 @@ def solve_head_PnP(points2D, points3D, camera):
     points2D = np.array(points2D, np.float64).reshape((len(points3D), 1, 2))
     rotation_vector = np.zeros((3, 1))
     translation = np.array([[0.0], [0.0], [7000.0]])
-    args = (camera.intrinsics, camera.distortion, rotation_vector, translation)
-    _, rotation_vector, translation = cv2.solvePnP(
-        points3D, points2D, *args, True, LEVENBERG_MARQUARDT)
+    guess = (rotation_vector, translation, True, LEVENBERG_MARQUARDT)
+    args = (points3D, points2D, camera.intrinsics, camera.distortion, *guess)
+    _, rotation_vector, translation = cv2.solvePnP(*args)
     return Pose6D(rotation_vector, translation)
 
 
@@ -135,8 +135,8 @@ def build_head_corners():
     """Builds the corners of a box around the head of the face model.
 
     The face points are about 7 units per millimetre, so the box is a head
-    of 150 x 240 x 200 mm. The points lie on the face, so its centre sits
-    behind and above their centroid instead of at it.
+    of about 140 x 200 x 170 mm. The points lie on the face, so its centre
+    sits behind and above their centroid instead of at it.
     """
     head_center = jp.array([0.0, -60.0, 450.0])
     return build_cube_corners(1000, 1400, 1200) + head_center
