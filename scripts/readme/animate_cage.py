@@ -3,7 +3,7 @@ import argparse
 import numpy as np
 import paz
 
-from animation import write_gif
+from webp import write_webp
 from gallery_cage import build_deformation, draw_panel
 
 
@@ -26,7 +26,7 @@ if __name__ == "__main__":
     parser.add_argument("--width", type=int, default=480)
     parser.add_argument("--height", type=int, default=360)
     parser.add_argument("--num_frames", type=int, default=30)
-    parser.add_argument("--output", default="cage_twist.gif")
+    parser.add_argument("--output", default="cage_twist.webp")
     args = parser.parse_args()
     frames = draw_frames(args.height, args.width, args.num_frames)
-    write_gif(frames, args.output, fps=10)
+    write_webp(frames, args.output, fps=10)
