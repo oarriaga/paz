@@ -188,7 +188,7 @@ def compute_OBB(vertices_world):
     principal_axes = vh.T
     rx, ry, ux, uz = principal_axes.flatten()
     principal_axes = jp.array([[rx, 0.0, ry], [0.0, 1.0, 0], [ux, 0.0, uz]])
-    centered_vertices_alpha = (principal_axes @ centered_vertices_world.T).T
+    centered_vertices_alpha = centered_vertices_world @ principal_axes
     min_extents_alpha = jp.min(centered_vertices_alpha, axis=0)
     max_extents_alpha = jp.max(centered_vertices_alpha, axis=0)
     corners_world = build_cube_corners(min_extents_alpha, max_extents_alpha)
