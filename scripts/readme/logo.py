@@ -15,7 +15,8 @@ from style import GROUND, TEAL, CORAL, DANDELION, downsample
 # a row of yellow walls on the cubes to its left: the P's bowl when the
 # A sits between P and Z, the Z's diagonal when it sits right of the Z.
 P = ["###", "#.#", "#.#", "###", "#..", "#.."]
-SIDE = (1, 0, 0)
+P_NARROW = ["##", "#.", "#.", "##", "#.", "#."]
+SIDE, TOP = (1, 0, 0), (0, 0, 1)
 VIEW = (1.0, -1.0, 1.0)
 
 
@@ -81,16 +82,19 @@ def build_lights():
 def build_logo(design, half_size, P_material, A_material):
     # A half size below 0.5 opens thin seams that show every cube. The
     # yellow cubes win where they share a cell with the Z.
-    P_cells, Z_cells, A_cells, wall_cells = design
+    # Teal tops are Z cubes whose top face is painted as part of the P.
+    P_cells, Z_cells, A_cells, wall_cells, teal_tops = design
     Z_cells = [cell for cell in Z_cells if cell not in A_cells]
     cells = [(cell, P_material) for cell in P_cells]
     cells += [(cell, build_letter_material(CORAL)) for cell in Z_cells]
     cells += [(cell, A_material) for cell in A_cells]
     occupied = [cell for cell, _ in cells]
     blocks = [build_block(*cell, half_size) for cell in cells]
-    for cell in wall_cells:
-        if add(cell, SIDE) not in occupied:
-            plate = build_plate(cell, SIDE, half_size, A_material)
+    faces = [(cell, SIDE, A_material) for cell in wall_cells]
+    faces += [(cell, TOP, P_material) for cell in teal_tops]
+    for cell, normal, material in faces:
+        if add(cell, normal) not in occupied:
+            plate = build_plate(cell, normal, half_size, material)
             blocks.append(plate)
     return blocks
 
@@ -184,38 +188,39 @@ if __name__ == "__main__":
     # diagonal and a foot of two or one cubes. Designs 3: the A right of
     # the Z. In 3c the P moves one step back and down, so its right column
     # runs edge to edge along the Z's diagonal and the Z's top bar covers
-    # the P's corner; 3d adds a cube under that bar. In 3e and 3f the P
-    # moves two steps, so its right column shares faces with the diagonal
-    # and its bowl bottom, the diagonal and the crossbar form one row. 3f
-    # keeps the plain colours; in 3e the Z has no top bar cubes and the
-    # P's top-right cube turns coral, so the top row reads teal, coral.
+    # the P's corner; 3d puts a cube in front of the bar's left end and
+    # 3d2 two cubes on top of the bar. In 3f the P loses its right column
+    # and moves against the Z, whose diagonal closes the P's hole; the Z's
+    # top-left top and the diagonal's tops beside the hole turn teal.
     P_cells = to_cells(P, (0, 0, 0))
     P_back = to_cells(P, (0, 1, -1))
-    P_shared = to_cells(P, (0, 2, -2))
-    corner = (2, 5, -2)
-    P_open = [cell for cell in P_shared if cell != corner]
+    P_open = to_cells(P_NARROW, (1, 2, -2))
+    hole_side = [(3, 3, -2), (3, 4, -2), (3, 3, 0)]
     walls = build_bowl_walls(P_cells)
     short_foot = build_A_on_P([(3, -1, 0)])
     straight_foot = build_A_on_P([(2, -1, 0), (2, -2, 0)])
     A_right = build_A_on_Z(3)
     seam, P_material = 0.494, build_letter_material(TEAL)
     A_material = build_letter_material(DANDELION)
+    Z_right = build_Z(3, 3, 4)
     joined = {
-        "3c": (P_back, build_Z(3, 3, 4)),
-        "3d": (P_back, build_Z(3, 3, 4) + [(3, 3, -1)]),
-        "3e": (P_open, build_Z(3, 1, 4) + [corner]),
-        "3f": (P_shared, build_Z(3, 3, 4)),
+        "3c": (P_back, Z_right, []),
+        "3d": (P_back, Z_right + [(3, 2, 0)], []),
+        "3d2": (P_back, Z_right + [(3, 3, 1), (3, 4, 0)], []),
+        "3f_plain": (P_open, Z_right, []),
+        "3f": (P_open, Z_right, hole_side),
     }
-    for name, (P_letter, Z_letter) in joined.items():
-        design = (P_letter, Z_letter, A_right, build_diagonal(3))
+    for name, (P_letter, Z_letter, teal_tops) in joined.items():
+        diagonal = build_diagonal(3)
+        design = (P_letter, Z_letter, A_right, diagonal, teal_tops)
         blocks = build_logo(design, seam, P_material, A_material)
         image, _ = render_logo(blocks, args.size, *shape)
         paz.image.write(f"{directory}/logo_{name}.png", image)
     # The refined pair at twice the size on several grounds; on the dark
     # ground the P gets lighter fronts.
     beauty = {
-        "2a": (P_cells, build_Z(5, 4, 4), straight_foot, walls),
-        "2b": (P_cells, build_Z(5, 4, 4), short_foot, walls),
+        "2a": (P_cells, build_Z(5, 4, 4), straight_foot, walls, []),
+        "2b": (P_cells, build_Z(5, 4, 4), short_foot, walls, []),
     }
     large = (2 * args.height, 2 * args.width)
     dark = (0.051, 0.067, 0.09)
