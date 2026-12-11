@@ -490,6 +490,26 @@ def overlay_masks(image, class_map, colors, alpha=0.5):
     return blended.astype("uint8")
 
 
+def mask_outline(image, mask, color, thickness):
+    """Draws the outer contour of a boolean mask on a copy of an image.
+
+    # Arguments
+    - `image`: Array of shape `(H, W, 3)`.
+    - `mask`: Boolean array of shape `(H, W)`.
+    - `color`: RGB color as three integers.
+    - `thickness`: Integer. Line thickness in pixels.
+
+    # Returns
+    Numpy array of shape `(H, W, 3)` with the contour drawn.
+    """
+    image = np.ascontiguousarray(np.array(image))
+    mask = np.asarray(mask, "uint8")
+    args = cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE
+    contours, _ = cv2.findContours(mask, *args)
+    cv2.drawContours(image, contours, -1, tuple(color), thickness)
+    return image
+
+
 def text(image, message, point, scale=0.7, color=WHITE, thickness=2):
     """Draws a text message on a copy of an image.
 
