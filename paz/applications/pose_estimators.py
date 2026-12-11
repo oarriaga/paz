@@ -66,13 +66,6 @@ def draw_boxes3D(image, poses, points3D, camera, color, thickness=5, radius=2):
     return image
 
 
-def solve_PnP(points2D, points3D, camera, solver=LEVENBERG_MARQUARDT):
-    points2D = np.array(points2D, np.float64).reshape((len(points3D), 1, 2))
-    args = (camera.intrinsics, camera.distortion, None, None, False, solver)
-    (_, rotation_vector, translation) = cv2.solvePnP(points3D, points2D, *args)
-    return Pose6D(rotation_vector, translation)
-
-
 def solve_PnP_RANSAC(points2D, points3D, camera, inlier_thresh=5.0,
                      iterations=100):
     if len(points3D) < MIN_REQUIRED_POINTS:
