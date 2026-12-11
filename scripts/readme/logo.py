@@ -4,14 +4,15 @@ import jax
 import jax.numpy as jp
 import paz
 
-from style import TEAL, CORAL, downsample
+from style import GROUND, TEAL, CORAL, downsample
 
-# PAZ logo drafts: three equal 4x5 block letters, where the A is built
-# from a teal half taken from the P and a coral half taken from the Z.
-P = ["tttt", "t..t", "tttt", "t...", "t..."]
-A = [".tc.", "t..c", "ttcc", "t..c", "t..c"]
-Z = ["cccc", "...c", "..c.", ".c..", "cccc"]
-COLORS = {"t": TEAL, "c": CORAL}
+# A PAZ logo as one two-tone tile seen from above: P and Z are raised on
+# its top face and the A is cut through it, so the A has no colour of its
+# own and its legs are the side walls of the cut, teal on the P half and
+# coral on the Z half.
+P = ["XXXX", "X..X", "XXXX", "X...", "X..."]
+A = [".XX.", "X..X", "XXXX", "X..X", "X..X"]
+Z = ["XXXX", "...X", "..X.", ".X..", "XXXX"]
 
 
 def render_logo(blocks, elevation, azimuth, size, H, W):
@@ -44,39 +45,38 @@ def build_camera(distance, elevation, azimuth, target):
 
 
 def build_sun():
-    # A distant light gives each cube face one flat tone: light tops,
-    # middle fronts and dark right faces.
+    # A distant light gives each face one flat tone: light tops, middle
+    # fronts and dark right faces.
     position = 1000.0 * paz.algebra.normalize(jp.array([0.3, 1.0, 0.7]))
     return paz.graphics.PointLight(jp.ones(3), position)
 
 
-def build_row():
-    # The letters stand side by side in one plane, one column apart.
-    return build_letters([0, 0, 0], 1)
-
-
-def build_staircase():
-    # Each letter stands one step further back and touches the previous
-    # one, so the three read as one stepped object.
-    return build_letters([1, 0, -1], 0)
-
-
-def build_letters(depths, gap):
-    blocks, offset = [], 0
-    for letter, z in zip([P, A, Z], depths):
-        for y, x, key in to_cells(letter):
-            position = (x + offset, y, z)
-            blocks.append(build_block(position, COLORS[key]))
-        offset = offset + len(letter[0]) + gap
+def build_plaque():
+    # Letters are laid out on the tile with rows running away from the
+    # viewer, so the top row of each letter is the farthest.
+    gap, margin = 1, 1
+    A_start = margin + len(P[0]) + gap
+    Z_start = A_start + len(A[0]) + gap
+    width, depth = Z_start + len(Z[0]) + margin, len(P) + 2 * margin
+    hole = set(to_cells(A, A_start, margin))
+    middle = A_start + len(A[0]) / 2.0
+    blocks = []
+    for x in range(width):
+        for z in range(depth):
+            if (x, z) not in hole:
+                color = TEAL if x < middle else CORAL
+                blocks.append(build_block((x, 0, z), color))
+    for x, z in to_cells(P, margin, margin) + to_cells(Z, Z_start, margin):
+        blocks.append(build_block((x, 1, z), GROUND))
     return blocks
 
 
-def to_cells(bitmap):
+def to_cells(bitmap, x_start, z_start):
     cells = []
     for row, line in enumerate(bitmap):
-        for column, key in enumerate(line):
-            if key != ".":
-                cells.append((len(bitmap) - 1 - row, column, key))
+        for column, mark in enumerate(line):
+            if mark == "X":
+                cells.append((x_start + column, z_start + row))
     return cells
 
 
@@ -90,13 +90,14 @@ def build_block(position, color):
 if __name__ == "__main__":
     description = "Render the PAZ logo drafts"
     parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("--width", type=int, default=640)
-    parser.add_argument("--height", type=int, default=480)
+    parser.add_argument("--width", type=int, default=800)
+    parser.add_argument("--height", type=int, default=400)
     parser.add_argument("--directory", default=".")
     args = parser.parse_args()
     shape = (args.height, args.width)
-    row = build_row(), jp.deg2rad(28.0), jp.deg2rad(18.0)
-    staircase = build_staircase(), jp.deg2rad(25.0), jp.deg2rad(30.0)
-    for name, (blocks, elevation, azimuth) in [("1", row), ("2", staircase)]:
-        image = render_logo(blocks, elevation, azimuth, 12.5, *shape)
+    blocks = build_plaque()
+    views = [("1", 65.0, 18.0), ("2", 55.0, 0.0)]
+    for name, elevation, azimuth in views:
+        angles = jp.deg2rad(elevation), jp.deg2rad(azimuth)
+        image = render_logo(blocks, *angles, 13.0, *shape)
         paz.image.write(f"{args.directory}/logo_{name}.png", image)
