@@ -16,7 +16,7 @@ num_classes = 10
 
 train_data, val_data, test_data = cluttered_mnist.load()
 x_train, y_train = train_data
-x_valid, y_valid = train_data
+x_valid, y_valid = val_data
 y_train = keras.utils.to_categorical(y_train, num_classes)
 y_valid = keras.utils.to_categorical(y_valid, num_classes)
 

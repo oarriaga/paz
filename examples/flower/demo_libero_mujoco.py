@@ -34,7 +34,8 @@ def settle_physics(env, num_steps=5):
 
 
 def annotate_frame(frame, instruction, success):
-    frame = np.ascontiguousarray(frame[:, :, ::-1])
+    # MuJoCo renders the agent view bottom-up; flip it before the text.
+    frame = np.ascontiguousarray(frame[::-1, :, ::-1])
     status = "SUCCESS" if success else "running"
     text = f"{instruction} [{status}]"
     position = (4, frame.shape[0] - 6)

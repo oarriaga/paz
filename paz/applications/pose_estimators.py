@@ -66,13 +66,6 @@ def draw_boxes3D(image, poses, points3D, camera, color, thickness=5, radius=2):
     return image
 
 
-def solve_PnP(points2D, points3D, camera, solver=LEVENBERG_MARQUARDT):
-    points2D = np.array(points2D, np.float64).reshape((len(points3D), 1, 2))
-    args = (camera.intrinsics, camera.distortion, None, None, False, solver)
-    (_, rotation_vector, translation) = cv2.solvePnP(points3D, points2D, *args)
-    return Pose6D(rotation_vector, translation)
-
-
 def solve_PnP_RANSAC(points2D, points3D, camera, inlier_thresh=5.0,
                      iterations=100):
     if len(points3D) < MIN_REQUIRED_POINTS:
@@ -109,7 +102,37 @@ def build_face_points3D():
         ]
     )
 
-    return points3D - np.mean(points3D, axis=0)
+    # Turned into OpenCV camera axes (y down, z away from the viewer), so a
+    # face looking at the camera has no rotation, and mirrored in x, so the
+    # subject's left eye lies on the image right as in the keypoint order.
+    axes = np.array([-1.0, -1.0, -1.0])
+    return (points3D - np.mean(points3D, axis=0)) * axes
+
+
+def solve_head_PnP(points2D, points3D, camera):
+    """Solves the head pose starting from a face 1 m in front of the camera.
+
+    Face points are close to planar, so an unguided solver also fits the
+    mirrored pose that faces away from the camera or lies behind it.
+    """
+    points2D = np.array(points2D, np.float64).reshape((len(points3D), 1, 2))
+    rotation_vector = np.zeros((3, 1))
+    translation = np.array([[0.0], [0.0], [7000.0]])
+    guess = (rotation_vector, translation, True, LEVENBERG_MARQUARDT)
+    args = (points3D, points2D, camera.intrinsics, camera.distortion, *guess)
+    _, rotation_vector, translation = cv2.solvePnP(*args)
+    return Pose6D(rotation_vector, translation)
+
+
+def build_head_corners():
+    """Builds the corners of a box around the head of the face model.
+
+    The face points are about 7 units per millimetre, so the box is a head
+    of about 140 x 200 x 170 mm. The points lie on the face, so its centre
+    sits behind and above their centroid instead of at it.
+    """
+    head_center = jp.array([0.0, -60.0, 450.0])
+    return build_cube_corners(1000, 1400, 1200) + head_center
 
 
 def HeadPoseKeypointNet2D32(camera, box_scale=1.2, draw=None):
@@ -132,10 +155,10 @@ def HeadPoseKeypointNet2D32(camera, box_scale=1.2, draw=None):
     points3D = build_face_points3D()
     camera.intrinsics = paz.to_numpy(camera.intrinsics)
     # camera.distortion = paz.to_numpy(camera.distortion)  # TODO
-    solve_pose = paz.lock(solve_PnP, points3D, camera, LEVENBERG_MARQUARDT)
+    solve_pose = paz.lock(solve_head_PnP, points3D, camera)
 
     if draw is None:
-        cube = paz.to_numpy(build_cube_corners(900, 1200, 800))
+        cube = paz.to_numpy(build_head_corners())
         draw = paz.lock(draw_boxes3D, cube, camera, paz.draw.GREEN, 3, 5)
 
     def call(image):

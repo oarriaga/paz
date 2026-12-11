@@ -1,6 +1,4 @@
 import numpy as np
-import paz
-import jax
 from sklearn.cluster import KMeans
 from sklearn.decomposition import PCA
 
@@ -24,18 +22,6 @@ def apply_PCA(features, dimension=3):
     # key = jax.random.key(777)
     # state = paz.PCA.fit_randomized(features, dimension, key)
     # projected_features = paz.PCA.transform(features, state)
-
-    import matplotlib.pyplot as plt
-
-    print(projected_features.shape)
-    plt.subplot(2, 2, 1)
-    plt.hist(projected_features[:, 0])
-    plt.subplot(2, 2, 2)
-    plt.hist(projected_features[:, 1])
-    plt.subplot(2, 2, 3)
-    plt.hist(projected_features[:, 2])
-    plt.show()
-    plt.close()
 
     return projected_features.reshape(num_images, H, W, dimension)
 
