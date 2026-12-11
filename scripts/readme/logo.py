@@ -78,14 +78,13 @@ def build_lights():
     return [side_light, top_light]
 
 
-def build_logo(design, half_size, A_material):
+def build_logo(design, half_size, P_material, A_material):
     # A half size below 0.5 opens thin seams that show every cube. The
     # yellow cubes win where they share a cell with the Z.
     P_cells, Z_cells, A_cells, wall_cells = design
-    letter = build_letter_material
     Z_cells = [cell for cell in Z_cells if cell not in A_cells]
-    cells = [(cell, letter(TEAL)) for cell in P_cells]
-    cells += [(cell, letter(CORAL)) for cell in Z_cells]
+    cells = [(cell, P_material) for cell in P_cells]
+    cells += [(cell, build_letter_material(CORAL)) for cell in Z_cells]
     cells += [(cell, A_material) for cell in A_cells]
     occupied = [cell for cell, _ in cells]
     blocks = [build_block(*cell, half_size) for cell in cells]
@@ -165,9 +164,10 @@ def build_letter_material(color):
     return paz.graphics.Material(color, 0.343, 0.6, 1.5, 300.0)
 
 
-def build_A_material():
-    # Softer contrast so the yellow walls stay bright.
-    return paz.graphics.Material(DANDELION, 0.485, 0.4, 1.0, 300.0)
+def build_dark_ground_P_material():
+    # On a dark ground the teal fronts rise from 0.62 to 0.75 of the color
+    # so they stay visible; the right faces keep the full color.
+    return paz.graphics.Material(TEAL, 0.488, 0.395, 1.2, 300.0)
 
 
 if __name__ == "__main__":
@@ -182,40 +182,38 @@ if __name__ == "__main__":
     directory = args.directory
     # Designs 2: the A between P and Z, its column in front of the Z's
     # diagonal and a foot of two or one cubes. Designs 3: the A right of
-    # the Z, and a stepped bar in the Z's plane joins the P's bowl to the
-    # Z's diagonal.
+    # the Z, and one more Z cube joins the Z's top to the P, either as a
+    # step of the top bar onto the P's corner or beside the P's bowl.
     P_cells = to_cells(P, (0, 0, 0))
     walls = build_bowl_walls(P_cells)
-    long_foot = build_A_on_P([(3, -1, 0), (3, -2, 0)])
     short_foot = build_A_on_P([(3, -1, 0)])
     straight_foot = build_A_on_P([(2, -1, 0), (2, -2, 0)])
-    bar = [(3, 0, 0), (3, 1, -1)]
-    Z_middle, A_right = build_Z(5, 4, 3), build_A_on_Z(3)
-    designs = {
-        "2a": (P_cells, Z_middle, long_foot, walls),
-        "2b": (P_cells, Z_middle, short_foot, walls),
-        "3a": (P_cells, build_Z(3, 3, 4) + bar, A_right, build_diagonal(3)),
-        "3b": (P_cells, build_Z(3, 3, 3) + bar, A_right, build_diagonal(3)),
-    }
-    for name, design in designs.items():
-        blocks = build_logo(design, 0.492, build_A_material())
+    Z_right, A_right = build_Z(3, 3, 4), build_A_on_Z(3)
+    seam, P_material = 0.494, build_letter_material(TEAL)
+    A_material = build_letter_material(DANDELION)
+    joined = {"3a": [(3, 2, 1)], "3b": [(3, 2, 0)]}
+    for name, extra in joined.items():
+        design = (P_cells, Z_right + extra, A_right, build_diagonal(3))
+        blocks = build_logo(design, seam, P_material, A_material)
         image, _ = render_logo(blocks, args.size, *shape)
         paz.image.write(f"{directory}/logo_{name}.png", image)
-    # The refined pair: a longer Z bottom bar, the same tone steps for all
-    # three colours, finer seams and twice the size on several grounds.
+    # The refined pair at twice the size on several grounds; on the dark
+    # ground the P gets lighter fronts.
     beauty = {
         "2a": (P_cells, build_Z(5, 4, 4), straight_foot, walls),
         "2b": (P_cells, build_Z(5, 4, 4), short_foot, walls),
     }
-    grounds = {"light": GROUND, "dark": (0.051, 0.067, 0.09)}
     large = (2 * args.height, 2 * args.width)
+    dark = (0.051, 0.067, 0.09)
     for name, design in beauty.items():
-        A_material = build_letter_material(DANDELION)
-        blocks = build_logo(design, 0.494, A_material)
-        image, alpha = render_logo(blocks, args.size, *large)
         path = f"{directory}/logo_{name}_beauty"
+        blocks = build_logo(design, seam, P_material, A_material)
+        image, alpha = render_logo(blocks, args.size, *large)
         paz.image.write(f"{path}.png", image)
         write_transparent(f"{path}_transparent.png", image, alpha)
-        for ground_name, ground in grounds.items():
-            composed = compose(image, alpha, ground)
-            paz.image.write(f"{path}_{ground_name}.png", composed)
+        light_image = compose(image, alpha, GROUND)
+        paz.image.write(f"{path}_light.png", light_image)
+        dark_P = build_dark_ground_P_material()
+        blocks = build_logo(design, seam, dark_P, A_material)
+        image, alpha = render_logo(blocks, args.size, *large)
+        paz.image.write(f"{path}_dark.png", compose(image, alpha, dark))
