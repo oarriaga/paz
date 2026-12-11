@@ -8,7 +8,8 @@ import paz
 
 from style import TEAL, CORAL, DANDELION, downsample
 from logo import P, to_cells, build_Z, build_A_on_P, build_bowl_walls
-from logo import build_logo, compute_center, build_camera
+from logo import build_logo, build_letter_material, compute_center
+from logo import build_camera
 
 # The refined logos 2b and 2a of `logo.py` with the tracer's materials:
 # refracting glass, Cook-Torrance gold and a mirror floor, under a soft
@@ -39,14 +40,6 @@ def render_variant(nodes, lights, num_bounces, frame, H, W):
 
 def build_glass_A(blocks):
     painted = paint(blocks, {"P": build_matte, "Z": build_matte}, build_glass)
-    return place_on_white(painted, painted)
-
-
-def build_checker_glass(blocks):
-    # Every other cube in glass, as on a checkerboard.
-    cells = [cell_of(block) for block in blocks]
-    glass_cells = [cell for cell in cells if sum(cell) % 2 == 0]
-    painted = paint_cells(blocks, glass_cells)
     return place_on_white(painted, painted)
 
 
@@ -126,18 +119,6 @@ def compute_lowest_height(blocks, normal):
     return jp.min(centers @ normal) - reach
 
 
-def paint_cells(blocks, glass_cells):
-    painted = []
-    for block in blocks:
-        color = COLORS[name_letter(block)]
-        if cell_of(block) in glass_cells:
-            material = build_glass(color)
-        else:
-            material = build_matte(color)
-        painted.append(block._replace(material=material))
-    return painted
-
-
 def paint(blocks, builders, build_A):
     # The A's walls are plates off the cell grid; they follow the A.
     builders = {**builders, "A": build_A}
@@ -158,10 +139,6 @@ def name_letter(block):
     else:
         name = "A"
     return name
-
-
-def cell_of(block):
-    return tuple(int(x) for x in jp.round(block.transform[:3, 3]))
 
 
 def build_matte(color):
@@ -192,7 +169,7 @@ if __name__ == "__main__":
     parser.add_argument("--height", type=int, default=800)
     parser.add_argument("--directory", default=".")
     parser.add_argument("--designs", default="2b,2a")
-    names = "glass_A,mirror_floor,jewels,gold_A,checker_glass"
+    names = "glass_A,mirror_floor,jewels,gold_A"
     parser.add_argument("--variants", default=names)
     args = parser.parse_args()
     shape = (args.height, args.width)
@@ -201,15 +178,15 @@ if __name__ == "__main__":
     feet = {"2a": [(2, -1, 0), (2, -2, 0)], "2b": [(3, -1, 0)]}
     variants = {
         "glass_A": build_glass_A,
-        "checker_glass": build_checker_glass,
         "jewels": build_jewels,
         "gold_A": build_gold_A,
         "mirror_floor": build_mirror_floor,
     }
+    materials = build_letter_material(TEAL), build_matte(DANDELION)
     for design in args.designs.split(","):
         A_cells = build_A_on_P(feet[design])
-        design_cells = P_cells, build_Z(5, 4, 4), A_cells, walls
-        blocks = build_logo(design_cells, HALF_SIZE, build_matte(DANDELION))
+        design_cells = P_cells, build_Z(5, 4, 4), A_cells, walls, []
+        blocks = build_logo(design_cells, HALF_SIZE, *materials)
         for name in args.variants.split(","):
             start = time.time()
             render_args = *variants[name](blocks), *shape

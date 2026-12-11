@@ -8,17 +8,14 @@ import paz
 
 from style import GROUND, TEAL, CORAL, DANDELION, downsample
 
-# The PAZ logo built like the JAX logo: unit cubes seen in an isometric
-# view rolled so that the x edges run horizontally, each face coloured on
-# its own. The P lies flat like the J, the Z stands upright like the X
-# and the A is a yellow crossbar and falling column. The A's left leg is
-# a row of yellow walls on the cubes to its left: the P's bowl when the
-# A sits between P and Z, the Z's diagonal when it sits right of the Z.
+# The PAZ logo built from unit cubes seen in an isometric view rolled so
+# that the x edges run horizontally, each face coloured on its own. The P
+# lies flat, the Z stands upright and the A is a yellow crossbar and
+# falling column. The A's left leg is a row of yellow walls on the cubes
+# to its left: the P's bowl when the A sits between P and Z, the Z's
+# diagonal when it sits right of the Z.
 P = ["###", "#.#", "#.#", "###", "#..", "#.."]
 P_WIDE = ["###", "#..", "#..", "###", "#..", "#.."]
-P_LOWER_RIGHT = ["##.", "#..", "#.#", "###", "#..", "#.."]
-P_LOWER_LEFT = ["##.", "#..", "##.", "###", "#..", "#.."]
-P_UPPER_LEFT = ["##.", "##.", "#..", "###", "#..", "#.."]
 SIDE, TOP, FRONT = (1, 0, 0), (0, 0, 1), (0, -1, 0)
 VIEW = (1.0, -1.0, 1.0)
 
@@ -115,7 +112,7 @@ def build_diagonal(x):
 
 
 def build_A_on_P(feet):
-    # Crossbar on the bowl's bottom row, a column at the JAX distance and
+    # Crossbar on the bowl's bottom row, a column two cells right and
     # a foot hanging from the crossbar; the left leg is the P's bowl wall.
     column = [(6, 0, z) for z in range(-2, 4)]
     return [(3, 0, 0), (4, 0, 0), (5, 0, 0)] + column + feet
@@ -205,58 +202,22 @@ if __name__ == "__main__":
     shape = (args.height, args.width)
     directory = args.directory
     # Designs 2: the A between P and Z, its column in front of the Z's
-    # diagonal and a foot of two or one cubes. Designs 3: the A right of
-    # the Z. In 3f the P has no right column and lies in the Z's layer,
-    # so its top bar and bowl bottom meet the Z's diagonal face to face
-    # and the diagonal closes the P's hole, two cells from the P's stem.
-    # The Z's top bar would hide the P's, so 3f_1 and 3f_2 drop it; 3f_3
-    # keeps all three cubes and paints the top of the leftmost one teal,
-    # which leaves two teal tops for the P and coral fronts and two coral
-    # tops for the Z. The diagonal's tops beside the hole turn teal; in
-    # 3f_2 the fronts of the P's top bar over the hole turn coral, so the
-    # top bar is shared by the two letters.
-    # The 3g P bitmaps shrink the P's hole of 3f_3 by moving the right
-    # cube of the P's top bar, which the Z's top bar hides anyway, into a
-    # corner of the hole.
-    # 3h recolours 3f_1: the P's top-bar tops right of the stem turn coral
-    # and, with the diagonal's top, make the Z's top bar.
+    # diagonal and a foot of two or one cubes. Design 3f_3: the A right of
+    # the Z, and the P without a right column in the Z's layer, so its
+    # top bar and bowl bottom meet the Z's diagonal face to face and the
+    # diagonal closes the P's hole, two cells from the P's stem.
     P_cells = to_cells(P, (0, 0, 0))
-    in_Z_layer = (0, 2, -2)
-    P_open = to_cells(P_WIDE, in_Z_layer)
-    P_lower_right = to_cells(P_LOWER_RIGHT, in_Z_layer)
-    P_lower_left = to_cells(P_LOWER_LEFT, in_Z_layer)
-    P_upper_left = to_cells(P_UPPER_LEFT, in_Z_layer)
+    P_open = to_cells(P_WIDE, (0, 2, -2))
     walls = build_bowl_walls(P_cells)
     short_foot = build_A_on_P([(3, -1, 0)])
     straight_foot = build_A_on_P([(2, -1, 0), (2, -2, 0)])
     A_right = build_A_on_Z(3)
     seam, P_material = 0.494, build_letter_material(TEAL)
     A_material = build_letter_material(DANDELION)
-    coral = build_letter_material(CORAL)
-    hole_side = [(cell, TOP, P_material) for cell in [(3, 3, -2), (3, 4, -2)]]
-    shared_bar = [(cell, FRONT, coral) for cell in [(1, 5, -2), (2, 5, -2)]]
-    corner_top = [((3, 3, 0), TOP, P_material)]
-    coral_bar = [(cell, TOP, coral) for cell in [(1, 5, -2), (2, 5, -2)]]
-    Z_short, Z_full = build_Z(3, 1, 4), build_Z(3, 3, 4)
-    joined = {
-        "3f_1": (P_open, Z_short, hole_side),
-        "3f_1_plain": (P_open, Z_short, []),
-        "3f_2": (P_open, Z_short, hole_side + shared_bar),
-        "3f_2_plain": (P_open, Z_short, []),
-        "3f_3": (P_open, Z_full, hole_side + corner_top),
-        "3f_3_plain": (P_open, Z_full, []),
-        "3g_1": (P_lower_right, Z_full, []),
-        "3g_2": (P_lower_left, Z_full, []),
-        "3g_3": (P_upper_left, Z_full, []),
-        "3h_1": (P_open, Z_short, coral_bar + hole_side),
-        "3h_2": (P_open, Z_short, coral_bar + hole_side + shared_bar),
-    }
-    for name, (P_letter, Z_letter, painted) in joined.items():
-        diagonal = build_diagonal(3)
-        design = (P_letter, Z_letter, A_right, diagonal, painted)
-        blocks = build_logo(design, seam, P_material, A_material)
-        image, _ = render_logo(blocks, args.size, *shape)
-        paz.image.write(f"{directory}/logo_{name}.png", image)
+    design = (P_open, build_Z(3, 3, 4), A_right, build_diagonal(3), [])
+    blocks = build_logo(design, seam, P_material, A_material)
+    image, _ = render_logo(blocks, args.size, *shape)
+    paz.image.write(f"{directory}/logo_3f_3_plain.png", image)
     # The refined pair at twice the size on several grounds; on the dark
     # ground the P gets lighter fronts.
     beauty = {
@@ -278,11 +239,10 @@ if __name__ == "__main__":
         image, alpha = render_logo(blocks, args.size, *large)
         paz.image.write(f"{path}_dark.png", compose(image, alpha, dark))
     # 2c folds the P into the A of 2b: the A gets its own left leg down to
-    # the baseline, and like the J and X in JAX the P is read on the tops
-    # (leg, crossbar, apex) and the A on the walls; the A's counter is the
-    # P's hole. 2c_1 also paints the column's fronts above the crossbar
-    # teal to close the bowl, 2c_2 adds the leg's foot front, 2c_3 only
-    # paints tops.
+    # the baseline, and the P is read on the tops (leg, crossbar, apex)
+    # and the A on the walls; the A's counter is the P's hole. 2c_1 also
+    # paints the column's fronts above the crossbar teal to close the
+    # bowl, 2c_2 adds the leg's foot front, 2c_3 only paints tops.
     leg = [(2, y, 0) for y in range(-2, 4)]
     A_folded = leg + build_A_on_P([])
     crossbar = [(3, 0, 0), (4, 0, 0), (5, 0, 0)]
