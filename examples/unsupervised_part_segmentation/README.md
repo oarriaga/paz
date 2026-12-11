@@ -27,8 +27,8 @@ python3 demo.py --images cat_1.jpg cat_2.jpg cat_3.jpg cat_4.jpg
 
 With no `--images` it downloads four COCO val2017 photos of cats
 (CC BY 2.0). Other options: `--num_parts`, `--threshold` (foreground cut on
-the first principal component), `--cluster_dimension`, `--H_crop` and
-`--W_crop`.
+the first principal component), `--cluster_dimension`, and `--H_patches` and
+`--W_patches` (the crop size in backbone patches, 37 by default).
 
 ## Expected output
 
@@ -40,12 +40,13 @@ background left in the masks.
 
 ## Model
 
-The default `--dino dinov2_vitl14` is DINOv2-L/14 (crops must divide by 14,
-518 by default). Its weights are the DINOv2-L encoder of Depth Anything 3,
+The default `--dino dinov2_vitl14` is DINOv2-L/14 (14 pixel patches, a 518
+pixel crop by default). Its weights are the DINOv2-L encoder of Depth Anything 3,
 which paz downloads; the depth head in that file is skipped. `vits16`,
 `vitb16` and `vitl16` select DINOv3, which needs the ported DINOv3 weights in
-`~/.keras/paz/models` (see `paz/models/foundation/dinov3`) and a crop that
-divides by 16, for example `--H_crop 512 --W_crop 512`.
+`~/.keras/paz/models` (see `paz/models/foundation/dinov3`); its 16 pixel
+patches give a 592 pixel crop by default, and `--H_patches 32 --W_patches 32`
+gives 512.
 
 ## Requirements
 
