@@ -1,6 +1,4 @@
 import argparse
-import sys
-from pathlib import Path
 
 import h5py
 import jax.numpy as jp
@@ -12,17 +10,10 @@ import paz
 from paz.models.clustering.kmeans import move_centers_to_means
 from paz.models.clustering.kmeans import assign_to_nearest
 
-sys.path.append(str(Path(__file__).parents[2] / "scripts" / "readme"))
-from style import GROUND, DANDELION, TEAL, CORAL, INK, BORDER
-from style import tile_panels, to_uint8, to_float
-
-CLASS_NAMES = ["plane", "auto", "bird", "cat", "deer"]
-CLASS_NAMES += ["dog", "frog", "horse", "ship", "truck"]
+GROUND = (245, 237, 222)
+INK = (56, 74, 102)
 MARGIN = 8
-HEADER_SIZE = 52
-CAPTION_SIZE = 52
-INK_RGB = to_uint8(INK)
-INK_FLOAT = to_float(INK)
+BORDER = 4
 
 
 def load_scores(filepath):
@@ -46,12 +37,15 @@ def draw_figure(images, class_args, action, H, W, num_columns):
 
 
 def draw_row(images, class_args, action, image_size, W, sample_args, title):
+    class_names = ["plane", "auto", "bird", "cat", "deer"]
+    class_names += ["dog", "frog", "horse", "ship", "truck"]
     panels = []
     for sample_arg in sample_args:
-        class_name = CLASS_NAMES[class_args[sample_arg]]
+        class_name = class_names[class_args[sample_arg]]
         caption = f"{class_name} {format_action(action[sample_arg])}"
         panels.append(draw_sample(images[sample_arg], caption, image_size))
-    grid = tile_panels(jp.array(panels), (1, len(panels)))
+    line = np.array([220, 213, 200], np.uint8)
+    grid = paz.draw.mosaic(np.array(panels), (1, len(panels)), BORDER, line)
     return np.concatenate([draw_header(title, W), pad_width(grid, W)])
 
 
@@ -67,16 +61,18 @@ def draw_sample(image, caption, image_size):
     shape = (image_size, image_size)
     image = paz.image.resize(image / 255.0, shape, "cubic")
     image = paz.to_numpy(paz.image.denormalize(jp.clip(image, 0.0, 1.0)))
-    strip = build_strip(CAPTION_SIZE, image_size)
-    point = (6, CAPTION_SIZE - 16)
-    strip = paz.draw.text(strip, caption, point, 0.95, INK_RGB, 2)
+    caption_size = 52
+    strip = build_strip(caption_size, image_size)
+    point = (6, caption_size - 16)
+    strip = paz.draw.text(strip, caption, point, 0.95, INK, 2)
     return np.concatenate([image, strip], axis=0)
 
 
 def draw_header(message, W):
-    header = build_strip(HEADER_SIZE, W)
-    point = (MARGIN + 6, HEADER_SIZE - 14)
-    return paz.draw.text(header, message, point, 1.1, INK_RGB, 2)
+    header_size = 52
+    header = build_strip(header_size, W)
+    point = (MARGIN + 6, header_size - 14)
+    return paz.draw.text(header, message, point, 1.1, INK, 2)
 
 
 def pad_width(image, W):
@@ -88,7 +84,7 @@ def pad_width(image, W):
 
 
 def build_strip(H, W):
-    return np.full((H, W, 3), to_uint8(GROUND), np.uint8)
+    return np.full((H, W, 3), GROUND, np.uint8)
 
 
 def cluster_curves(scores, action):
@@ -108,7 +104,7 @@ def draw_clusters(scores, action, H, W):
     figure, axis = build_axis(H, W)
     epochs = np.arange(1, len(scores) + 1)
     names = ["easy", "medium", "hard"]
-    colors = [TEAL, DANDELION, CORAL]
+    colors = [(13, 107, 115), (250, 194, 46), (240, 107, 92)]
     for center, count, name, color in zip(centers, counts, names, colors):
         distances = np.sum((scores.T - center) ** 2, axis=1)
         closest = np.argsort(distances)[:3]
@@ -127,12 +123,16 @@ def build_axis(H, W):
     figure.set_facecolor(to_float(GROUND))
     axis.set_facecolor(to_float(GROUND))
     axis.set_position([0.06, 0.16, 0.86, 0.76])
-    axis.set_xlabel("epoch", color=INK_FLOAT)
-    axis.set_ylabel("test cross-entropy", color=INK_FLOAT)
-    axis.tick_params(colors=INK_FLOAT)
+    axis.set_xlabel("epoch", color=to_float(INK))
+    axis.set_ylabel("test cross-entropy", color=to_float(INK))
+    axis.tick_params(colors=to_float(INK))
     for side in ["top", "right"]:
         axis.spines[side].set_visible(False)
     return figure, axis
+
+
+def to_float(color):
+    return tuple(channel / 255.0 for channel in color)
 
 
 def render(figure):
