@@ -259,3 +259,26 @@ if __name__ == "__main__":
         blocks = build_logo(design, seam, dark_P, A_material)
         image, alpha = render_logo(blocks, args.size, *large)
         paz.image.write(f"{path}_dark.png", compose(image, alpha, dark))
+    # 2c folds the P into the A of 2b: the A gets its own left leg down to
+    # the baseline, and like the J and X in JAX the P is read on the tops
+    # (leg, crossbar, apex) and the A on the walls; the A's counter is the
+    # P's hole. 2c_1 also paints the column's fronts above the crossbar
+    # teal to close the bowl, 2c_2 adds the leg's foot front, 2c_3 only
+    # paints tops.
+    leg = [(2, y, 0) for y in range(-2, 4)]
+    A_folded = leg + build_A_on_P([])
+    crossbar = [(3, 0, 0), (4, 0, 0), (5, 0, 0)]
+    P_tops = [(cell, TOP, P_material) for cell in leg + crossbar]
+    P_tops.append(((6, 0, 3), TOP, P_material))
+    bowl_side = [((6, 0, z), FRONT, P_material) for z in (1, 2, 3)]
+    foot = [((2, -2, 0), FRONT, P_material)]
+    folded = {
+        "2c_1": P_tops + bowl_side,
+        "2c_2": P_tops + bowl_side + foot,
+        "2c_3": P_tops,
+    }
+    for name, painted in folded.items():
+        design = ([], build_Z(5, 4, 4), A_folded, [], painted)
+        blocks = build_logo(design, seam, P_material, A_material)
+        image, _ = render_logo(blocks, args.size, *large)
+        paz.image.write(f"{directory}/logo_{name}.png", image)
