@@ -33,3 +33,25 @@ def test_calibrate_accepts_RGB_images():
     assert RGB_matrix.shape == (3, 3)
     assert np.allclose(RGB_matrix, gray_matrix)
     assert np.allclose(RGB_distortion, gray_distortion)
+
+
+def build_rotated_rectangle_points(angle, length, width):
+    x_range = np.linspace(-length / 2, length / 2, 9)
+    x, z = np.meshgrid(x_range, [-width / 2, 0.0, width / 2])
+    points = jp.stack([x.ravel(), jp.zeros(x.size), z.ravel()], axis=1)
+    rotation = paz.SE3.rotation_y(angle)
+    translation = paz.SE3.translation(jp.array([1.0, 0.0, 2.0]))
+    return paz.algebra.transform_points(translation @ rotation, points)
+
+
+def test_compute_OBB_encloses_rotated_rectangle():
+    points = build_rotated_rectangle_points(0.5, 4.0, 1.0)
+    corners, box_to_world = paz.pinhole.compute_OBB(points)
+    world_to_box = jp.linalg.inv(box_to_world)
+    box_corners = paz.algebra.transform_points(world_to_box, corners)
+    box_points = paz.algebra.transform_points(world_to_box, points)
+    low = jp.min(box_corners, axis=0) - 1e-4
+    high = jp.max(box_corners, axis=0) + 1e-4
+    assert jp.all((box_points > low) & (box_points < high))
+    extents = jp.sort(jp.ptp(box_corners, axis=0))
+    assert jp.allclose(extents, jp.array([0.0, 1.0, 4.0]), atol=1e-4)
