@@ -13,7 +13,7 @@ ambiguous objects or mislabeled samples. Samples with the lowest action
 show what the model finds easy and can reveal biases. Computing the score
 needs no change to the model.
 
-![CIFAR10 test samples ranked by action score](action_scores.png)
+![CIFAR10 test samples ranked by action score](https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/action_scores.jpg)
 
 ## What the code does
 

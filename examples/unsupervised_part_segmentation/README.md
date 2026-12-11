@@ -8,6 +8,8 @@ features of all photos together groups patches into parts. Because the
 clusters are shared, a part (for example the head of a cat) gets the same
 label in every photo.
 
+![Parts found with DINOv2 across COCO photos](https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/gallery_part_segmentation.jpg)
+
 | Script | What it does |
 | --- | --- |
 | `demo.py` | Loads the photos, computes foreground masks, a PCA view of the features and the part clusters. |
