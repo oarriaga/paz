@@ -254,3 +254,32 @@ def test_PSNR_and_SSIM_compile_once():
         jitted(image_0, image_1)
         jitted(image_1, image_0)
         assert jitted._cache_size() == 1
+
+
+def translate_image(image, translation):
+    matrix = paz.SE3.translation(jp.append(translation, 0.0))
+    return paz.image.affine_transform(image, matrix)
+
+
+def test_affine_transform_translates_impulse():
+    image = jp.zeros((9, 9, 3)).at[4, 4].set(jp.array([1.0, 2.0, 3.0]))
+    translated = translate_image(image, jp.array([2.0, -1.0]))
+    expected = jp.zeros((9, 9, 3)).at[2, 5].set(jp.array([1.0, 2.0, 3.0]))
+    assert jp.allclose(translated, expected)
+
+
+def test_affine_transform_translation_gradient_matches_finite_difference():
+    image = jp.zeros((9, 9, 1)).at[4, 4].set(1.0)
+    weights = jp.arange(81.0).reshape(9, 9, 1)
+
+    def loss(translation):
+        return jp.sum(translate_image(image, translation) * weights)
+
+    translation = jp.array([0.3, 0.2])
+    step = jp.array([[1e-2, 0.0], [0.0, 1e-2]])
+    gradient = jax.grad(loss)(translation)
+    forward = jax.vmap(loss)(translation + step)
+    backward = jax.vmap(loss)(translation - step)
+    finite_difference = (forward - backward) / 2e-2
+    assert jp.all(gradient != 0.0)
+    assert jp.allclose(gradient, finite_difference, atol=1e-2)

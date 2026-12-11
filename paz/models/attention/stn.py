@@ -2,11 +2,19 @@ import keras
 from keras.layers import Input, Activation, MaxPool2D, Flatten, Layer
 from keras.layers import Conv2D, Dense
 import jax
+import jax.numpy as jp
 import paz
 
 
-def batch_transform(images, matrices):
+def batch_transform(images, SE2_matrices):
+    matrices = jax.vmap(to_image_affine_matrix)(SE2_matrices)
     return jax.vmap(paz.image.affine_transform)(images, matrices)
+
+
+def to_image_affine_matrix(SE2_matrix):
+    rotation = jp.eye(3).at[:2, :2].set(SE2_matrix[:2, :2])
+    translation = jp.append(SE2_matrix[:2, 2], 0.0)
+    return paz.SE3.to_affine_matrix(rotation, translation)
 
 
 def batch_resize(images, shape):
