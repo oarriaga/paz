@@ -8,12 +8,14 @@ from style import TEAL, CORAL, DANDELION, downsample
 
 # The PAZ logo built like the JAX logo: unit cubes seen in an isometric
 # view rolled so that the x edges run horizontally. The P lies flat like
-# the J and the Z stands upright like the X. The A owns only a crossbar
-# and a falling column; its left leg is the right wall of the P's bowl,
-# painted yellow.
-P = ["###", "#.#", "#.#", "#.#", "###", "#.."]
-CROSSBAR = [(3, 1, 0), (4, 1, 0), (5, 1, 0)]
-COLUMN = [(6, 1, z) for z in range(-1, 4)]
+# the J and the Z stands upright like the X. The A owns a crossbar on the
+# bowl's bottom row, a falling column and at most a foot cube; its left
+# leg is the right wall of the P's bowl, painted yellow. The bowl's top
+# row is y = 3 and the P's lowest row sets the bottom of the Z.
+P_TALL = ["###", "#.#", "#.#", "###", "#..", "#.."]
+P_SHORT = ["###", "#.#", "#.#", "###", "#.."]
+CROSSBAR = [(3, 0, 0), (4, 0, 0), (5, 0, 0)]
+FOOT = [(2, -1, 0)]
 SIDE = (1, 0, 0)
 VIEW = (1.0, -1.0, 1.0)
 
@@ -58,32 +60,37 @@ def build_lights():
     return [side_light, top_light]
 
 
-def build_logo(half_size):
-    # A half size just above 0.5 hides the joints between cubes and one
-    # below it opens thin seams that show every cube.
+def build_logo(P, feet, half_size):
+    # A half size below 0.5 opens thin seams that show every cube.
+    bottom = 4 - len(P)
+    column = [(6, 0, z) for z in range(bottom, 4)]
+    P_cells = to_cells(P, 0, bottom)
     letter = build_letter_material
-    cells = [(cell, letter(TEAL)) for cell in to_cells(P, 0, -1)]
-    cells += [(cell, letter(CORAL)) for cell in build_Z()]
-    cells += [(cell, build_A_material()) for cell in CROSSBAR + COLUMN]
-    walls = build_walls([cell for cell, _ in cells])
+    cells = [(cell, letter(TEAL)) for cell in P_cells]
+    cells += [(cell, letter(CORAL)) for cell in build_Z(bottom)]
+    yellow = CROSSBAR + column + feet
+    cells += [(cell, build_A_material()) for cell in yellow]
+    walls = build_walls(P_cells, [cell for cell, _ in cells])
     blocks = [build_block(*cell, half_size) for cell in cells]
     return blocks + [build_plate(run, half_size) for run in split_runs(walls)]
 
 
-def build_Z():
+def build_Z(bottom):
     # The Z stands in the plane x = 7: its diagonal is a row along y and
     # its bars step along (y, -z), which the view draws horizontally.
-    diagonal = [(7, y, -1) for y in range(6)]
-    top = [(7, 5 - step, step - 1) for step in range(1, 4)]
-    bottom = [(7, step, -1 - step) for step in range(1, 3)]
-    return diagonal + top + bottom
+    height = 4 - bottom
+    diagonal = [(7, y, bottom) for y in range(height)]
+    top = [(7, height - 1 - step, bottom + step) for step in range(1, 4)]
+    low = [(7, step, bottom - step) for step in range(1, 3)]
+    return diagonal + top[:height - 3] + low
 
 
-def build_walls(occupied):
+def build_walls(P_cells, occupied):
     # The right faces of the P's bowl that are not covered by a cube.
     walls = []
-    for x, y, z in to_cells(P, 0, -1):
-        if x == len(P[0]) - 1 and (x + 1, y, z) not in occupied:
+    right = max(x for x, _, _ in P_cells)
+    for x, y, z in P_cells:
+        if x == right and (x + 1, y, z) not in occupied:
             walls.append((x, y, z))
     return walls
 
@@ -149,6 +156,7 @@ if __name__ == "__main__":
     parser.add_argument("--directory", default=".")
     args = parser.parse_args()
     shape = (args.height, args.width)
-    for name, half_size in [("1", 0.504),("2", 0.492)]:
-        image = render_logo(build_logo(half_size), args.size, *shape)
+    designs = [(P_TALL, FOOT), (P_SHORT, FOOT), (P_TALL, [])]
+    for name, (P, feet) in zip(["1", "2", "3"], designs):
+        image = render_logo(build_logo(P, feet, 0.492), args.size, *shape)
         paz.image.write(f"{args.directory}/logo_{name}.png", image)
