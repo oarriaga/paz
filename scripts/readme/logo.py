@@ -4,7 +4,7 @@ import jax
 import jax.numpy as jp
 import paz
 
-from style import GROUND, DANDELION, TEAL, CORAL, downsample
+from style import DANDELION, TEAL, CORAL, downsample
 from hero import build_ground, build_matte
 
 # Three drafts of a PAZ wordmark built from rendered solids: voxel cubes,
@@ -21,24 +21,18 @@ STROKE_LETTERS = [0, 1, 1, 2]
 
 def render_logo(shapes, H, W):
     shape = (2 * H, 2 * W)
-    intrinsics = paz.graphics.camera.compute_intrinsics(0.2, *shape)
-    target = jp.array([8.75, 3.2, 0.0])
-    eye = target + jp.array([12.0, 12.0, 36.0])
+    intrinsics = paz.graphics.camera.compute_intrinsics(0.25, *shape)
+    target = jp.array([8.75, 3.4, 0.0])
+    eye = target + jp.array([3.0, 14.0, 38.0])
     camera = paz.SE3.view_transform(eye, target, jp.array([0.0, 1.0, 0.0]))
-    scene = paz.graphics.Scene([build_ground(), build_backdrop()] + shapes)
+    scene = paz.graphics.Scene([build_ground()] + shapes)
     args = shape, intrinsics, camera, scene, None, build_light(), (1, 1)
     image, _ = jax.jit(paz.lock(paz.graphics.render, *args, 2**12, True))()
     return downsample(image, (H, W))
 
 
-def build_backdrop():
-    shift = paz.SE3.translation(jp.array([0.0, 0.0, -4.0]))
-    material = paz.graphics.Material(GROUND, 0.75, 0.3, 0.0)
-    return paz.graphics.Plane(shift @ paz.SE3.rotation_x(jp.pi / 2), material)
-
-
 def build_light():
-    corner, edges = jp.array([-4.0, 14.0, 10.0]), 4.0 * jp.eye(3)
+    corner, edges = jp.array([2.0, 30.0, 8.0]), 6.0 * jp.eye(3)
     args = jp.full(3, 0.8), corner, edges[0], edges[2], 6, 6
     return paz.graphics.AreaLight(*args, jax.random.key(0))
 
@@ -79,6 +73,8 @@ def build_blocks():
         points = to_points(points, letter, 0.5)
         for start, end in zip(points[:-1], points[1:]):
             shapes.append(build_block(start, end, material))
+        for point in points:
+            shapes.append(build_round_joint(point, material))
     return shapes
 
 
@@ -101,14 +97,20 @@ def build_joint(point, material, radius=0.42):
     return paz.graphics.Sphere(pose, material)
 
 
-def build_block(start, end, material, half_width=0.5, depth=0.6):
+def build_block(start, end, material, half_width=0.5, depth=0.9):
     direction, length = paz.algebra.normalize_and_norm(end - start)
     angle = jp.arctan2(direction[1], direction[0])
-    half_length = length / 2.0 + half_width
+    half_length = length / 2.0
     shift = paz.SE3.translation((start + end) / 2.0)
     scale = paz.SE3.scaling(jp.array([half_length, half_width, depth]))
     pose = shift @ paz.SE3.rotation_z(angle) @ scale
     return paz.graphics.Cube(pose, material)
+
+
+def build_round_joint(point, material, radius=0.5, depth=0.9):
+    scale = paz.SE3.scaling(jp.array([radius, depth, radius]))
+    pose = paz.SE3.translation(point) @ paz.SE3.rotation_x(jp.pi / 2.0)
+    return paz.graphics.Cylinder(pose @ scale, material)
 
 
 if __name__ == "__main__":
