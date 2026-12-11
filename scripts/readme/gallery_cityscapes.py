@@ -1,5 +1,6 @@
-# Cityscapes validation scenes (non-commercial terms, see the README credit)
-# segmented by the U-Net that `examples/semantic_segmentation` trains.
+# Predictions and ground truth for Cityscapes validation scenes, from the
+# U-Net that `examples/semantic_segmentation` trains. No street photo is
+# shown: the Cityscapes terms require anonymized images.
 import argparse
 from glob import glob
 
@@ -8,7 +9,8 @@ import numpy as np
 import paz
 from paz.datasets import cityscapes
 
-from style import GALLERY_SIZE, downsample, tile_panels
+from style import GROUND, INK, GALLERY_SIZE
+from style import downsample, tile_panels, to_uint8, draw_tag
 
 # Official colors of the eight Cityscapes categories.
 CATEGORY_COLORS = np.array([
@@ -18,11 +20,22 @@ CATEGORY_COLORS = np.array([
 
 def draw_scenes(image_paths, weights_path, H, W):
     model = build_model(weights_path, 256)
-    panels = []
+    label_maps = []
     for image_path in image_paths:
-        panels.extend(draw_scene(model, image_path))
-    panels = tile_panels(np.stack(panels), (len(image_paths), 3))
-    return downsample(paz.image.normalize(panels), (H, W))
+        label_maps.extend(segment_scene(model, image_path))
+    return draw_label_maps(label_maps, H, W)
+
+
+def draw_label_maps(label_maps, H, W):
+    # Rows of prediction and ground truth, then a band with the legend.
+    panels = [draw_panel(label_map) for label_map in label_maps]
+    panels[0] = draw_tag(panels[0], "prediction", (8, 8), to_uint8(INK), 0.9)
+    panels[1] = draw_tag(panels[1], "ground truth", (8, 8), to_uint8(INK), 0.9)
+    grid = tile_panels(np.stack(panels), (len(label_maps) // 2, 2))
+    legend_height = H * grid.shape[1] // W - grid.shape[0]
+    legend = draw_legend((legend_height, grid.shape[1]))
+    image = np.concatenate([grid, legend], axis=0)
+    return downsample(paz.image.normalize(image), (H, W))
 
 
 def build_model(weights_path, size):
@@ -33,13 +46,11 @@ def build_model(weights_path, size):
     return model
 
 
-def draw_scene(model, image_path):
+def segment_scene(model, image_path):
     image = np.asarray(paz.image.load(image_path))
     shape = image.shape[:2]
     label = cityscapes.load_mask(cityscapes.to_label_path(image_path), shape)
-    predicted = resize_labels(segment(model, image), shape)
-    panels = [image, CATEGORY_COLORS[predicted], CATEGORY_COLORS[label]]
-    return [crop_panel(panel) for panel in panels]
+    return resize_labels(segment(model, image), shape), label
 
 
 def segment(model, image):
@@ -56,12 +67,23 @@ def resize_labels(labels, shape):
     return np.asarray(labels)[..., 0].astype(int)
 
 
-def crop_panel(panel):
-    # The middle of the 2:1 frame in the gallery's 4:3 shape.
-    H, W = panel.shape[:2]
-    width = 4 * H // 3
-    x_min = (W - width) // 2
-    return paz.image.resize(panel[:, x_min:x_min + width], (240, 320))
+def draw_panel(label_map):
+    image = paz.image.resize(CATEGORY_COLORS[label_map], (320, 640), "nearest")
+    return np.asarray(image)
+
+
+def draw_legend(shape):
+    canvas = np.full((*shape, 3), to_uint8(GROUND), np.uint8)
+    names = cityscapes.get_class_names()
+    W = shape[1] // 4
+    for arg, (name, color) in enumerate(zip(names, CATEGORY_COLORS)):
+        x_min = 20 + W * (arg % 4)
+        y_min = 30 + (shape[0] // 2 - 10) * (arg // 4)
+        corners = (x_min, y_min), (x_min + 50, y_min + 40)
+        canvas = paz.draw.rectangle(canvas, *corners, color.tolist(), -1)
+        origin = (x_min + 62, y_min + 33)
+        canvas = paz.draw.text(canvas, name, origin, 1.1, to_uint8(INK), 2)
+    return canvas
 
 
 def find_images(root, names):
