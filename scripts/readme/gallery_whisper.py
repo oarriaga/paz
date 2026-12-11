@@ -1,7 +1,6 @@
-# The clip is 11.4 s to 18.6 s of the public domain LibriVox recording of
-# Pride and Prejudice, chapter 1, read by Karen Savage (archive.org item
-# pride_prejudice_krs_librivox, file pride_and_prejudice_01_austen.ogg),
-# converted to a WAV file.
+# The clip is 28.7 s to 44.6 s of the public domain LibriVox recording of
+# Moby Dick, chapters 1 and 2, read by Stewart Wills (archive.org item
+# moby_dick_librivox, file mobydick_001_002_melville.ogg), as a WAV file.
 import argparse
 import textwrap
 
@@ -10,8 +9,7 @@ import paz
 import paz.utils.plot as plot
 from paz.models.foundation.whisper.model import WhisperFrontend
 
-from style import GROUND, DANDELION, TEAL, INK, CORAL, GALLERY_SIZE
-from style import to_float
+from style import GROUND, DANDELION, TEAL, INK, GALLERY_SIZE, to_float
 from tile_foundation import color_ramp
 
 
@@ -20,16 +18,15 @@ def draw_transcription(waveform, sample_rate, H, W):
     text = transcribe(waveform, sample_rate).strip()
     print(text)
     waveform = to_mono_16kHz(waveform, sample_rate)
-    figure, axes = plot.subplots(3, 1, figsize=(W / 100, H / 100), dpi=100)
+    figure, axes = plot.subplots(2, 1, figsize=(W / 100, H / 100), dpi=100)
     figure.set_facecolor(to_float(GROUND))
-    positions = [[0.03, 0.72, 0.94, 0.24], [0.03, 0.38, 0.94, 0.32],
-                 [0.03, 0.0, 0.94, 0.36]]
-    for axis, position in zip(axes, positions):
-        axis.set_position(position)
+    axes[0].set_position([0.04, 0.55, 0.92, 0.40])
+    axes[1].set_position([0.04, 0.03, 0.92, 0.48])
+    for axis in axes:
         axis.set_axis_off()
-    draw_waveform(axes[0], waveform)
-    draw_spectrogram(axes[1], waveform)
-    draw_text(axes[2], text)
+    draw_spectrogram(axes[0], waveform)
+    draw_tag(axes[0], "whisper tiny.en")
+    draw_text(axes[1], text)
     return figure
 
 
@@ -42,12 +39,6 @@ def to_mono_16kHz(waveform, sample_rate):
     return np.asarray(paz.audio.resample(waveform, sample_rate, 16000))
 
 
-def draw_waveform(axis, waveform):
-    time = np.arange(len(waveform)) / 16000
-    axis.plot(time, waveform, color=to_float(INK), linewidth=0.6)
-    axis.set_xlim(0, time[-1])
-
-
 def draw_spectrogram(axis, waveform):
     # The frontend pads to 30 s with 100 frames per second; keep the clip.
     features = WhisperFrontend()(waveform[None])[0, :len(waveform) // 160]
@@ -58,12 +49,20 @@ def draw_spectrogram(axis, waveform):
     axis.imshow(np.asarray(image), aspect="auto", interpolation="bilinear")
 
 
+def draw_tag(axis, message):
+    # Drawn like `style.draw_tag`: white text on a filled box.
+    box = {"boxstyle": "square,pad=0.35", "edgecolor": "none"}
+    box["facecolor"] = to_float(INK)
+    kwargs = {"fontsize": 13, "color": "white", "weight": "bold"}
+    kwargs.update({"transform": axis.transAxes, "va": "top", "bbox": box})
+    axis.text(0.0, 1.0, message, **kwargs)
+
+
 def draw_text(axis, text):
-    lines = "\n".join(textwrap.wrap(f"“{text}”", 40))
-    kwargs = {"fontsize": 20, "color": to_float(INK), "va": "center"}
-    axis.text(0.0, 0.55, lines, linespacing=1.3, **kwargs)
-    kwargs = {"fontsize": 13, "color": to_float(CORAL), "weight": "bold"}
-    axis.text(0.0, 0.05, "Whisper tiny.en", **kwargs)
+    lines = "\n".join(textwrap.wrap(text, 42))
+    kwargs = {"fontsize": 18, "family": "serif", "linespacing": 1.35}
+    kwargs.update({"color": to_float(INK), "va": "center"})
+    axis.text(0.0, 0.5, lines, **kwargs)
 
 
 if __name__ == "__main__":
