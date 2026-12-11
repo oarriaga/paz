@@ -39,7 +39,7 @@ def build_parser():
     add("--learning_rate", default=5e-3, type=float)
     add("--max_steps", default=2000, type=int)
     add("--early_stop_min_delta", default=1e-4, type=float)
-    add("--early_stop_patience", default=3000, type=int)
+    add("--early_stop_patience", default=1200, type=int)
     add("--mesh_subdivisions", default=2, type=int)
     add("--cage_radius", default=2.1, type=float)
     add("--cage_subdivisions", default=3, type=int)
