@@ -1,10 +1,12 @@
 import argparse
 
+import cv2
 import jax
 import jax.numpy as jp
+import numpy as np
 import paz
 
-from style import TEAL, CORAL, DANDELION, downsample
+from style import GROUND, TEAL, CORAL, DANDELION, downsample
 
 # The PAZ logo built like the JAX logo: unit cubes seen in an isometric
 # view rolled so that the x edges run horizontally, each face coloured on
@@ -27,8 +29,27 @@ def render_logo(blocks, size, H, W):
     camera = build_camera(distance, compute_center(blocks, camera))
     args = shape, intrinsics, camera, paz.graphics.Scene(blocks), None
     args += build_lights(), (1, 1), 2**12
-    image, _ = jax.jit(paz.lock(paz.graphics.render, *args))()
-    return downsample(image, (H, W))
+    image, depth = jax.jit(paz.lock(paz.graphics.render, *args))()
+    # The renderer gives rays that miss a depth of zero.
+    hits = jp.repeat((depth > 0.0)[..., None], 3, axis=-1) * 1.0
+    return downsample(image, (H, W)), downsample(hits, (H, W))[..., 0]
+
+
+def compose(image, alpha, background):
+    # The tracer blends edges with white; undo that before laying the
+    # logo on another ground.
+    image, alpha = image / 255.0, alpha[..., None] / 255.0
+    color = (image - (1.0 - alpha)) / jp.maximum(alpha, 1e-3)
+    blend = color * alpha + jp.array(background) * (1.0 - alpha)
+    return paz.image.denormalize(jp.clip(blend, 0.0, 1.0))
+
+
+def write_transparent(filepath, image, alpha):
+    # paz.image.write only takes RGB, so the alpha channel goes to cv2.
+    color = compose(image, alpha, (1.0, 1.0, 1.0))
+    BGR = paz.to_numpy(paz.image.RGB_to_BGR(color))
+    BGRA = np.concatenate([BGR, paz.to_numpy(alpha)[..., None]], -1)
+    return cv2.imwrite(filepath, BGRA.astype(np.uint8))
 
 
 def compute_center(blocks, camera):
@@ -57,28 +78,30 @@ def build_lights():
     return [side_light, top_light]
 
 
-def build_logo(P_cells, Z_cells, A_cells, wall_cells, half_size):
+def build_logo(design, half_size, A_material):
     # A half size below 0.5 opens thin seams that show every cube. The
     # yellow cubes win where they share a cell with the Z.
+    P_cells, Z_cells, A_cells, wall_cells = design
     letter = build_letter_material
     Z_cells = [cell for cell in Z_cells if cell not in A_cells]
     cells = [(cell, letter(TEAL)) for cell in P_cells]
     cells += [(cell, letter(CORAL)) for cell in Z_cells]
-    cells += [(cell, build_A_material()) for cell in A_cells]
+    cells += [(cell, A_material) for cell in A_cells]
     occupied = [cell for cell, _ in cells]
     blocks = [build_block(*cell, half_size) for cell in cells]
     for cell in wall_cells:
         if add(cell, SIDE) not in occupied:
-            blocks.append(build_plate(cell, SIDE, half_size))
+            plate = build_plate(cell, SIDE, half_size, A_material)
+            blocks.append(plate)
     return blocks
 
 
-def build_Z(x, top_length):
+def build_Z(x, top_length, low_length):
     # The Z stands in the plane x: its diagonal is a row along y and its
     # bars step along (y, -z), which the view draws horizontally.
     diagonal = build_diagonal(x)
     top = [(x, 5 - step, step - 2) for step in range(1, top_length)]
-    low = [(x, step, -2 - step) for step in range(1, 3)]
+    low = [(x, step, -2 - step) for step in range(1, low_length)]
     return diagonal + top + low
 
 
@@ -121,14 +144,14 @@ def add(cell, offset):
     return tuple(a + b for a, b in zip(cell, offset))
 
 
-def build_plate(cell, normal, half_size):
-    # A thin yellow plate lying on one face of a cube.
+def build_plate(cell, normal, half_size, material):
+    # A thin plate lying on one face of a cube.
     thickness = 0.002
     normal = jp.array(normal, dtype=float)
     center = jp.array(cell, dtype=float) + (half_size + thickness) * normal
     scale = half_size + (thickness - half_size) * jp.abs(normal)
     pose = paz.SE3.translation(center) @ paz.SE3.scaling(scale)
-    return paz.graphics.Cube(pose, build_A_material())
+    return paz.graphics.Cube(pose, material)
 
 
 def build_block(position, material, half_size):
@@ -156,21 +179,43 @@ if __name__ == "__main__":
     parser.add_argument("--directory", default=".")
     args = parser.parse_args()
     shape = (args.height, args.width)
+    directory = args.directory
     # Designs 2: the A between P and Z, its column in front of the Z's
     # diagonal and a foot of two or one cubes. Designs 3: the A right of
-    # the Z, which touches the P; moving the P along the view direction
-    # keeps its picture but lets it touch a Z one cube further right.
+    # the Z, and a stepped bar in the Z's plane joins the P's bowl to the
+    # Z's diagonal.
     P_cells = to_cells(P, (0, 0, 0))
-    moved_P = to_cells(P, (1, -1, 1))
     walls = build_bowl_walls(P_cells)
     long_foot = build_A_on_P([(3, -1, 0), (3, -2, 0)])
     short_foot = build_A_on_P([(3, -1, 0)])
+    straight_foot = build_A_on_P([(2, -1, 0), (2, -2, 0)])
+    bar = [(3, 0, 0), (3, 1, -1)]
+    Z_middle, A_right = build_Z(5, 4, 3), build_A_on_Z(3)
     designs = {
-        "2a": (P_cells, build_Z(5, 4), long_foot, walls),
-        "2b": (P_cells, build_Z(5, 4), short_foot, walls),
-        "3a": (moved_P, build_Z(4, 4), build_A_on_Z(4), build_diagonal(4)),
-        "3b": (P_cells, build_Z(3, 3), build_A_on_Z(3), build_diagonal(3)),
+        "2a": (P_cells, Z_middle, long_foot, walls),
+        "2b": (P_cells, Z_middle, short_foot, walls),
+        "3a": (P_cells, build_Z(3, 3, 4) + bar, A_right, build_diagonal(3)),
+        "3b": (P_cells, build_Z(3, 3, 3) + bar, A_right, build_diagonal(3)),
     }
     for name, design in designs.items():
-        image = render_logo(build_logo(*design, 0.492), args.size, *shape)
-        paz.image.write(f"{args.directory}/logo_{name}.png", image)
+        blocks = build_logo(design, 0.492, build_A_material())
+        image, _ = render_logo(blocks, args.size, *shape)
+        paz.image.write(f"{directory}/logo_{name}.png", image)
+    # The refined pair: a longer Z bottom bar, the same tone steps for all
+    # three colours, finer seams and twice the size on several grounds.
+    beauty = {
+        "2a": (P_cells, build_Z(5, 4, 4), straight_foot, walls),
+        "2b": (P_cells, build_Z(5, 4, 4), short_foot, walls),
+    }
+    grounds = {"light": GROUND, "dark": (0.051, 0.067, 0.09)}
+    large = (2 * args.height, 2 * args.width)
+    for name, design in beauty.items():
+        A_material = build_letter_material(DANDELION)
+        blocks = build_logo(design, 0.494, A_material)
+        image, alpha = render_logo(blocks, args.size, *large)
+        path = f"{directory}/logo_{name}_beauty"
+        paz.image.write(f"{path}.png", image)
+        write_transparent(f"{path}_transparent.png", image, alpha)
+        for ground_name, ground in grounds.items():
+            composed = compose(image, alpha, ground)
+            paz.image.write(f"{path}_{ground_name}.png", composed)
