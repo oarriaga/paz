@@ -16,14 +16,16 @@ import scenes
 
 def draw_pipeline(key, H, W, num_poses, image_size, backgrounds):
     render_image, render_coordinates = build_renderers(image_size)
-    keys = jax.random.split(key, num_poses)
-    poses = [scenes.sample_pose(key, (0.35, 0.45)) for key in keys]
+    pose_key, randomize_key = jax.random.split(key)
+    pose_keys = jax.random.split(pose_key, num_poses)
+    poses = [scenes.sample_pose(key, (0.35, 0.45)) for key in pose_keys]
     views = pipeline.render_views(render_image, render_coordinates, poses)
     images, coordinates, masks = views
     backgrounds = pipeline.load_backgrounds(backgrounds, image_size, 200)
     randomize = paz.image.randomize_rendered_image
     randomize = jax.jit(jax.vmap(randomize, in_axes=(0, 0, 0, None)))
-    inputs = randomize(keys, images, masks, backgrounds) / 255.0
+    randomize_keys = jax.random.split(randomize_key, num_poses)
+    inputs = randomize(randomize_keys, images, masks, backgrounds) / 255.0
     masks = masks[..., None]
     coordinates = masks * coordinates + (1.0 - masks) * INK
     masks = masks * GROUND + (1.0 - masks) * INK

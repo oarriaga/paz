@@ -22,7 +22,7 @@ def draw_remote_call(photo, port, H, W):
     key = secrets.token_hex(16)
     server = start_server(port, key)
     try:
-        boxes2D = call_server(photo, port, key.encode())
+        boxes2D = call_server(server, photo, port, key.encode())
     finally:
         server.terminate()
     names = ["0"] + paz.datasets.labels("COCO_EFFICIENTDET")
@@ -37,18 +37,21 @@ def start_server(port, key):
     return subprocess.Popen(command, env=environment)
 
 
-def call_server(photo, port, key):
-    connection = wait_for_connection(port, key)
+def call_server(server, photo, port, key):
+    connection = wait_for_connection(server, port, key)
     encoded = paz.image.encode_JPEG(photo, 80)
     boxes2D = paz.remote.call(connection, "detect", encoded)
     connection.close()
     return boxes2D
 
 
-def wait_for_connection(port, key):
+def wait_for_connection(server, port, key):
     # The server is ready once it accepts a connection.
     connection = None
     while connection is None:
+        if server.poll() is not None:
+            message = f"serve.py exited with code {server.returncode}"
+            raise RuntimeError(message)
         try:
             connection = paz.remote.connect(port, key)
         except ConnectionRefusedError:

@@ -65,9 +65,14 @@ def crop_around(image, mask, aspect_ratio):
     rows, columns = jp.nonzero(mask)
     height = int(2.2 * (rows.max() - rows.min()))
     width = int(height / aspect_ratio)
-    top = int(rows.mean()) - height // 2
-    left = int(columns.mean()) - width // 2
+    H, W = mask.shape[:2]
+    top = clamp(int(rows.mean()) - height // 2, 0, max(H - height, 0))
+    left = clamp(int(columns.mean()) - width // 2, 0, max(W - width, 0))
     return image[top:top + height, left:left + width]
+
+
+def clamp(value, low, high):
+    return min(max(value, low), high)
 
 
 if __name__ == "__main__":

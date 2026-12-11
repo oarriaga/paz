@@ -16,9 +16,7 @@ def draw_rollout(path, H, W, num_panels):
     panel_shape = ((H - BORDER) // 2, (W - BORDER) // 2)
     panels = []
     for arg in args:
-        # The rollout video predates the demo's vertical flip, so its scene
-        # is upside down; the instruction text it crops away is not.
-        panel = paz.image.normalize(crop_instruction(frames[arg])[::-1])
+        panel = paz.image.normalize(crop_instruction(frames[arg]))
         panels.append(downsample(panel, panel_shape))
     return tile_panels(jp.stack(panels), (2, 2))
 

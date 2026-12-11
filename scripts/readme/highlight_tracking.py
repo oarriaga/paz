@@ -104,8 +104,14 @@ def draw_tracks(frame, masks, panel_shape):
 
 
 def draw_object_label(image, mask, object_arg, scale):
-    if not np.any(mask):
-        return image
+    if np.any(mask):
+        labeled = draw_label(image, mask, object_arg, scale)
+    else:
+        labeled = image
+    return labeled
+
+
+def draw_label(image, mask, object_arg, scale):
     x_min, y_min, x_max, y_max = np.asarray(paz.mask.to_box(mask, True))
     corner = (int(x_min * scale), max(int(y_min * scale) - 4, 10))
     color = to_uint8(COLORS[object_arg])

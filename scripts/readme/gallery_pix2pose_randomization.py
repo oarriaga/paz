@@ -22,13 +22,15 @@ def draw_randomizations(key, H, W, grid, image_size, backgrounds):
     randomize = jax.jit(paz.image.randomize_rendered_image)
     size = (H - (num_rows - 1) * BORDER) // num_rows
     panels = []
-    for pose_key in jax.random.split(key, num_rows):
+    for row_key in jax.random.split(key, num_rows):
+        pose_key, randomize_key = jax.random.split(row_key)
         pose = scenes.sample_pose(pose_key, (0.35, 0.45))
         image = render_image(pose)
         _, mask = render_coordinates(pose)
         panels.append(downsample(paz.image.normalize(image), (size, size)))
-        for randomize_key in jax.random.split(pose_key, num_columns - 1):
-            randomized = randomize(randomize_key, image, mask, backgrounds)
+        column_keys = jax.random.split(randomize_key, num_columns - 1)
+        for column_key in column_keys:
+            randomized = randomize(column_key, image, mask, backgrounds)
             randomized = paz.image.normalize(randomized)
             panels.append(downsample(randomized, (size, size)))
     mosaic = tile_panels(jp.stack(panels), grid)
