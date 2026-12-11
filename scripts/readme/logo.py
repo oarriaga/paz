@@ -4,13 +4,14 @@ import jax
 import jax.numpy as jp
 import paz
 
-from style import TEAL, CORAL, INK, downsample
+from style import TEAL, CORAL, downsample
 
-# A PAZ logo on the inside of a cube corner seen from above: P stands on
-# the left wall and Z on the right wall, and their top bars run on to the
-# corner as the two legs of an A that is never drawn as a letter.
-P_TALL = ["XXX", "X.X", "XXX", "X..", "X.."]
-Z_TALL = ["XXX", "..X", ".X.", "X..", "XXX"]
+# PAZ logo drafts: three equal 4x5 block letters, where the A is built
+# from a teal half taken from the P and a coral half taken from the Z.
+P = ["tttt", "t..t", "tttt", "t...", "t..."]
+A = [".tc.", "t..c", "ttcc", "t..c", "t..c"]
+Z = ["cccc", "...c", "..c.", ".c..", "cccc"]
+COLORS = {"t": TEAL, "c": CORAL}
 
 
 def render_logo(blocks, elevation, azimuth, size, H, W):
@@ -44,36 +45,38 @@ def build_camera(distance, elevation, azimuth, target):
 
 def build_sun():
     # A distant light gives each cube face one flat tone: light tops,
-    # middle left faces and dark right faces.
-    position = 1000.0 * paz.algebra.normalize(jp.array([0.35, 1.0, 0.6]))
+    # middle fronts and dark right faces.
+    position = 1000.0 * paz.algebra.normalize(jp.array([0.3, 1.0, 0.7]))
     return paz.graphics.PointLight(jp.ones(3), position)
 
 
-def build_corner(P, Z, gap, crossbar):
-    # The crossbar colors run across the top plane from the P leg to the
-    # Z leg, one cell from the corner per color plus one.
-    cells = {}
-    width, top = len(P[0]), len(P) - 1
-    for y, column in to_cells(P):
-        cells[(0, y, gap + width - 1 - column)] = TEAL
-    for y, column in to_cells(Z):
-        cells[(gap + column, y, 0)] = CORAL
-    for step in range(1, gap):
-        cells[(0, top, step)] = TEAL
-        cells[(step, top, 0)] = CORAL
-    cells[(0, top, 0)] = INK
-    reach = len(crossbar) + 1
-    for x, color in enumerate(crossbar, start=1):
-        cells[(x, top, reach - x)] = color
-    return [build_block(cell, color) for cell, color in cells.items()]
+def build_row():
+    # The letters stand side by side in one plane, one column apart.
+    return build_letters([0, 0, 0], 1)
+
+
+def build_staircase():
+    # Each letter stands one step further back and touches the previous
+    # one, so the three read as one stepped object.
+    return build_letters([1, 0, -1], 0)
+
+
+def build_letters(depths, gap):
+    blocks, offset = [], 0
+    for letter, z in zip([P, A, Z], depths):
+        for y, x, key in to_cells(letter):
+            position = (x + offset, y, z)
+            blocks.append(build_block(position, COLORS[key]))
+        offset = offset + len(letter[0]) + gap
+    return blocks
 
 
 def to_cells(bitmap):
     cells = []
     for row, line in enumerate(bitmap):
-        for column, mark in enumerate(line):
-            if mark == "X":
-                cells.append((len(bitmap) - 1 - row, column))
+        for column, key in enumerate(line):
+            if key != ".":
+                cells.append((len(bitmap) - 1 - row, column, key))
     return cells
 
 
@@ -92,9 +95,8 @@ if __name__ == "__main__":
     parser.add_argument("--directory", default=".")
     args = parser.parse_args()
     shape = (args.height, args.width)
-    ink = build_corner(P_TALL, Z_TALL, 4, [INK, INK, INK])
-    split = build_corner(P_TALL, Z_TALL, 4, [TEAL, CORAL])
-    drafts = [("1", ink, 11.5), ("2", split, 11.5)]
-    for name, blocks, size in drafts:
-        image = render_logo(blocks, jp.deg2rad(55.0), jp.pi / 4, size, *shape)
+    row = build_row(), jp.deg2rad(28.0), jp.deg2rad(18.0)
+    staircase = build_staircase(), jp.deg2rad(25.0), jp.deg2rad(30.0)
+    for name, (blocks, elevation, azimuth) in [("1", row), ("2", staircase)]:
+        image = render_logo(blocks, elevation, azimuth, 12.5, *shape)
         paz.image.write(f"{args.directory}/logo_{name}.png", image)
