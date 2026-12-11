@@ -188,10 +188,12 @@ if __name__ == "__main__":
     # the Z. In 3f the P has no right column and lies in the Z's layer,
     # so its top bar and bowl bottom meet the Z's diagonal face to face
     # and the diagonal closes the P's hole, two cells from the P's stem.
-    # The Z's top bar would hide the P's, so 3f_1 and 3f_2 drop it and 3f_3
-    # keeps one cube with a teal top. The diagonal's tops beside the hole
-    # turn teal; in 3f_2 the fronts of the P's top bar over the hole turn
-    # coral, so the top bar is shared by the two letters.
+    # The Z's top bar would hide the P's, so 3f_1 and 3f_2 drop it; 3f_3
+    # keeps all three cubes and paints the top of the leftmost one teal,
+    # which leaves two teal tops for the P and coral fronts and two coral
+    # tops for the Z. The diagonal's tops beside the hole turn teal; in
+    # 3f_2 the fronts of the P's top bar over the hole turn coral, so the
+    # top bar is shared by the two letters.
     P_cells = to_cells(P, (0, 0, 0))
     P_open = to_cells(P_WIDE, (0, 2, -2))
     walls = build_bowl_walls(P_cells)
@@ -203,15 +205,15 @@ if __name__ == "__main__":
     coral = build_letter_material(CORAL)
     hole_side = [(cell, TOP, P_material) for cell in [(3, 3, -2), (3, 4, -2)]]
     shared_bar = [(cell, FRONT, coral) for cell in [(1, 5, -2), (2, 5, -2)]]
-    corner_top = [((3, 4, -1), TOP, P_material)]
-    Z_short, Z_two = build_Z(3, 1, 4), build_Z(3, 2, 4)
+    corner_top = [((3, 3, 0), TOP, P_material)]
+    Z_short, Z_full = build_Z(3, 1, 4), build_Z(3, 3, 4)
     joined = {
         "3f_1": (Z_short, hole_side),
         "3f_1_plain": (Z_short, []),
         "3f_2": (Z_short, hole_side + shared_bar),
         "3f_2_plain": (Z_short, []),
-        "3f_3": (Z_two, hole_side + corner_top),
-        "3f_3_plain": (Z_two, []),
+        "3f_3": (Z_full, hole_side + corner_top),
+        "3f_3_plain": (Z_full, []),
     }
     for name, (Z_letter, painted) in joined.items():
         diagonal = build_diagonal(3)
