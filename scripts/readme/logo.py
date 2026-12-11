@@ -182,12 +182,18 @@ if __name__ == "__main__":
     directory = args.directory
     # Designs 2: the A between P and Z, its column in front of the Z's
     # diagonal and a foot of two or one cubes. Designs 3: the A right of
-    # the Z. In 3b one more Z cube joins the Z's top to the P's bowl; in
-    # 3a and 3c the P moves one step back and down, so its right column
-    # runs edge to edge along the Z's diagonal, and the Z's top bar ends
-    # beside the P's corner (3a) or covers it (3c).
+    # the Z. In 3c the P moves one step back and down, so its right column
+    # runs edge to edge along the Z's diagonal and the Z's top bar covers
+    # the P's corner; 3d adds a cube under that bar. In 3e and 3f the P
+    # moves two steps, so its right column shares faces with the diagonal
+    # and its bowl bottom, the diagonal and the crossbar form one row. 3f
+    # keeps the plain colours; in 3e the Z has no top bar cubes and the
+    # P's top-right cube turns coral, so the top row reads teal, coral.
     P_cells = to_cells(P, (0, 0, 0))
     P_back = to_cells(P, (0, 1, -1))
+    P_shared = to_cells(P, (0, 2, -2))
+    corner = (2, 5, -2)
+    P_open = [cell for cell in P_shared if cell != corner]
     walls = build_bowl_walls(P_cells)
     short_foot = build_A_on_P([(3, -1, 0)])
     straight_foot = build_A_on_P([(2, -1, 0), (2, -2, 0)])
@@ -195,9 +201,10 @@ if __name__ == "__main__":
     seam, P_material = 0.494, build_letter_material(TEAL)
     A_material = build_letter_material(DANDELION)
     joined = {
-        "3a": (P_back, build_Z(3, 2, 4)),
-        "3b": (P_cells, build_Z(3, 3, 4) + [(3, 2, 0)]),
         "3c": (P_back, build_Z(3, 3, 4)),
+        "3d": (P_back, build_Z(3, 3, 4) + [(3, 3, -1)]),
+        "3e": (P_open, build_Z(3, 1, 4) + [corner]),
+        "3f": (P_shared, build_Z(3, 3, 4)),
     }
     for name, (P_letter, Z_letter) in joined.items():
         design = (P_letter, Z_letter, A_right, build_diagonal(3))
