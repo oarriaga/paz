@@ -145,3 +145,14 @@ def test_mosaic_keeps_dtype_when_grid_is_not_full():
     assert np.all(mosaic[4:, 4:] == 255)
     assert np.all(mosaic[:4] == 0)
     assert paz.draw.mosaic(np.array(images)).dtype == np.uint8
+
+
+def test_mask_outline_draws_only_the_mask_border():
+    image = np.zeros((32, 32, 3), "uint8")
+    mask = np.zeros((32, 32), bool)
+    mask[8:24, 8:24] = True
+    outlined = paz.draw.mask_outline(image, mask, (255, 0, 0), 1)
+    assert outlined[8, 8:24, 0].min() == 255
+    assert outlined[16, 16, 0] == 0
+    assert outlined[0, 0, 0] == 0
+    assert image.max() == 0
