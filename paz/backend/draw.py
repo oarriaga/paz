@@ -608,8 +608,9 @@ def pixelate_ellipses(image, boxes, num_blocks):
     # Arguments
     - `image`: Array of shape `(H, W, 3)`.
     - `boxes`: Array of shape `(num_boxes, 4)` in corner form and pixel
-      coordinates. Rows with a negative coordinate are skipped, so boxes
-      padded with `paz.boxes.pad` reuse one compiled function.
+      coordinates. Boxes may reach beyond the image. Rows without width or
+      height are skipped, so boxes padded with `paz.boxes.pad` reuse one
+      compiled function.
     - `num_blocks`: Integer. Number of blocks along each side of a box.
 
     # Returns
@@ -624,7 +625,8 @@ def pixelate_ellipses(image, boxes, num_blocks):
     row = compute_block(y, y_min, y_max, num_blocks)
     sample = jax.vmap(compute_block_colors, (None, 0, None))
     colors = sample(image, boxes, num_blocks)[owners, row, column]
-    mosaic = jp.round(colors).astype(image.dtype)
+    is_integer = jp.issubdtype(image.dtype, jp.integer)
+    mosaic = (jp.round(colors) if is_integer else colors).astype(image.dtype)
     return jp.where(jp.any(masks, axis=0)[..., None], mosaic, image)
 
 
@@ -633,7 +635,7 @@ def compute_ellipse_mask(x, y, box):
     x_radius, y_radius = (x_max - x_min) / 2, (y_max - y_min) / 2
     x_distance = (x - (x_min + x_radius)) / jp.maximum(x_radius, 0.5)
     y_distance = (y - (y_min + y_radius)) / jp.maximum(y_radius, 0.5)
-    is_valid = jp.all(box >= 0) & (x_radius > 0) & (y_radius > 0)
+    is_valid = (x_radius > 0) & (y_radius > 0)
     return is_valid & (x_distance**2 + y_distance**2 <= 1.0)
 
 
@@ -649,8 +651,9 @@ def compute_block_colors(image, box, num_blocks):
     num_samples = 4
     num_points = num_blocks * num_samples
     steps = (jp.arange(num_points) + 0.5) / num_points
-    columns = (x_min + steps * (x_max - x_min)).astype("int32")
-    rows = (y_min + steps * (y_max - y_min)).astype("int32")
+    columns = jp.clip(x_min + steps * (x_max - x_min), 0, image.shape[1] - 1)
+    rows = jp.clip(y_min + steps * (y_max - y_min), 0, image.shape[0] - 1)
+    rows, columns = rows.astype("int32"), columns.astype("int32")
     pixels = image[rows[:, None], columns[None, :]].astype("float32")
     shape = (num_blocks, num_samples, num_blocks, num_samples, -1)
     return jp.mean(pixels.reshape(shape), axis=(1, 3))

@@ -820,9 +820,10 @@ def AnonymizeFacesYuNet(score_thresh=0.3, box_scale=1.3, num_blocks=8):
     def call(image):
         boxes, scores = detect(image)
         boxes = paz.boxes.scale(boxes, box_scale, box_scale)
-        boxes = paz.boxes.clip(boxes, *image.shape[:2]).astype("int32")
         # Padding to a multiple of 16 bounds recompiles without dropping faces.
         padded_boxes = paz.boxes.pad(boxes, 16 * (len(boxes) // 16 + 1))
-        return boxes, pixelate(image, padded_boxes)
+        anonymized = pixelate(image, padded_boxes)
+        boxes = paz.boxes.clip(boxes, *image.shape[:2]).astype("int32")
+        return boxes, anonymized
 
     return call

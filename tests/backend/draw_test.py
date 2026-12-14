@@ -182,3 +182,17 @@ def test_pixelate_ellipses_fills_each_block_with_one_color():
 def test_pixelate_ellipses_skips_padded_boxes():
     image, pixelated = pixelate_random_image([[-1, -1, -1, -1]])
     assert jp.array_equal(pixelated, image)
+
+
+def test_pixelate_ellipses_covers_faces_cut_by_image_border():
+    image, pixelated = pixelate_random_image([[-60, 20, 60, 100]])
+    border_column = (slice(40, 80), 0)
+    unchanged = pixelated[border_column] == image[border_column]
+    assert not jp.any(jp.all(unchanged, axis=-1))
+
+
+def test_pixelate_ellipses_keeps_float_colors():
+    image = jp.full((120, 160, 3), 0.3, "float32")
+    boxes = jp.array([[40, 20, 120, 100]])
+    pixelated = paz.draw.pixelate_ellipses(image, boxes, 4)
+    assert jp.allclose(pixelated, 0.3)
