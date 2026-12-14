@@ -831,7 +831,7 @@ def AnonymizeFacesYuNet(score_thresh=0.3, box_scale=1.3, num_blocks=8):
     and pixel coordinates, and the image with every face pixelated.
     """
     detect = build_face_detector(*load_yunet(), score_thresh, 0.3, 1000)
-    pixelate = jax.jit(paz.lock(paz.draw.pixelate_ellipses, num_blocks))
+    pixelate = jax.jit(paz.lock(paz.detection.pixelate_ellipses, num_blocks))
 
     def call(image):
         boxes, scores = detect(image)
