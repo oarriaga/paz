@@ -871,51 +871,47 @@ def pixelate_ellipses(image, boxes, num_blocks):
 
     def assign_blocks(blocks, box_and_offset):
         box, offset = box_and_offset
-        mask = compute_ellipse_mask(x, y, box)
-        box_blocks = compute_block_index(x, y, box, num_blocks) + offset
+        mask = compute_ellipse_mask(box)
+        box_blocks = compute_block_index(box) + offset
         return jp.where(mask, box_blocks, blocks), None
+
+    def compute_ellipse_mask(box):
+        x_min, y_min, x_max, y_max = box
+        x_radius, y_radius = (x_max - x_min) / 2, (y_max - y_min) / 2
+        x_distance = (x - (x_min + x_radius)) / jp.maximum(x_radius, 0.5)
+        y_distance = (y - (y_min + y_radius)) / jp.maximum(y_radius, 0.5)
+        is_valid = (x_radius > 0) & (y_radius > 0)
+        return is_valid & (x_distance**2 + y_distance**2 <= 1.0)
+
+    def compute_block_index(box):
+        x_min, y_min, x_max, y_max = box
+        column = compute_block(x, x_min, x_max)
+        row = compute_block(y, y_min, y_max)
+        return row * num_blocks + column
+
+    def compute_block(coordinate, start, stop):
+        fraction = (coordinate - start) / jp.maximum(stop - start, 1.0)
+        block = jp.floor(fraction * num_blocks).astype("int32")
+        return jp.clip(block, 0, num_blocks - 1)
+
+    def compute_block_colors(box):
+        """Averages a four by four grid of pixels inside every block."""
+        x_min, y_min, x_max, y_max = box
+        num_samples = 4
+        num_points = num_blocks * num_samples
+        steps = (jp.arange(num_points) + 0.5) / num_points
+        columns = x_min + steps * (x_max - x_min)
+        rows = y_min + steps * (y_max - y_min)
+        columns = jp.clip(columns, 0, image.shape[1] - 1).astype("int32")
+        rows = jp.clip(rows, 0, image.shape[0] - 1).astype("int32")
+        pixels = image[rows[:, None], columns[None, :]].astype("float32")
+        shape = (num_blocks, num_samples, num_blocks, num_samples, -1)
+        return jp.mean(pixels.reshape(shape), axis=(1, 3))
 
     no_blocks = jp.full(image.shape[:2], -1)
     blocks = jax.lax.scan(assign_blocks, no_blocks, (boxes, offsets))[0]
-    sample = jax.vmap(compute_block_colors, (None, 0, None))
-    colors = sample(image, boxes, num_blocks).reshape(-1, image.shape[-1])
-    colors = colors[jp.maximum(blocks, 0)]
+    colors = jax.vmap(compute_block_colors)(boxes)
+    colors = colors.reshape(-1, image.shape[-1])[jp.maximum(blocks, 0)]
     is_integer = jp.issubdtype(image.dtype, jp.integer)
     mosaic = (jp.round(colors) if is_integer else colors).astype(image.dtype)
     return jp.where((blocks >= 0)[..., None], mosaic, image)
-
-
-def compute_ellipse_mask(x, y, box):
-    x_min, y_min, x_max, y_max = box
-    x_radius, y_radius = (x_max - x_min) / 2, (y_max - y_min) / 2
-    x_distance = (x - (x_min + x_radius)) / jp.maximum(x_radius, 0.5)
-    y_distance = (y - (y_min + y_radius)) / jp.maximum(y_radius, 0.5)
-    is_valid = (x_radius > 0) & (y_radius > 0)
-    return is_valid & (x_distance**2 + y_distance**2 <= 1.0)
-
-
-def compute_block_index(x, y, box, num_blocks):
-    x_min, y_min, x_max, y_max = box
-    column = compute_block(x, x_min, x_max, num_blocks)
-    row = compute_block(y, y_min, y_max, num_blocks)
-    return row * num_blocks + column
-
-
-def compute_block(coordinate, start, stop, num_blocks):
-    fraction = (coordinate - start) / jp.maximum(stop - start, 1.0)
-    block = jp.floor(fraction * num_blocks).astype("int32")
-    return jp.clip(block, 0, num_blocks - 1)
-
-
-def compute_block_colors(image, box, num_blocks):
-    """Averages a four by four grid of pixels inside every block."""
-    x_min, y_min, x_max, y_max = box
-    num_samples = 4
-    num_points = num_blocks * num_samples
-    steps = (jp.arange(num_points) + 0.5) / num_points
-    columns = jp.clip(x_min + steps * (x_max - x_min), 0, image.shape[1] - 1)
-    rows = jp.clip(y_min + steps * (y_max - y_min), 0, image.shape[0] - 1)
-    rows, columns = rows.astype("int32"), columns.astype("int32")
-    pixels = image[rows[:, None], columns[None, :]].astype("float32")
-    shape = (num_blocks, num_samples, num_blocks, num_samples, -1)
-    return jp.mean(pixels.reshape(shape), axis=(1, 3))
