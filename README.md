@@ -201,16 +201,17 @@ Every folder in [examples](examples) is a standalone script or demo, most with a
 </tr>
 </table>
 
-<details><summary>4 more</summary>
+<details><summary>5 more</summary>
 
 <table>
 <tr>
 <td align="center"><a href="examples/object_detection"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/gallery_ssd.jpg" alt="SSD" width="270"></a><br><sub><a href="examples/object_detection">SSD</a></sub></td>
 <td align="center"><a href="examples/hand_detection"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/gallery_hand_detection.jpg" alt="Hand detection" width="270"></a><br><sub><a href="examples/hand_detection">Hand detection</a></sub></td>
-<td align="center"><a href="examples/face_detection"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/gallery_face_detection.jpg" alt="Face detection" width="270"></a><br><sub><a href="examples/face_detection">Face detection</a></sub></td>
+<td align="center"><a href="examples/face_detection"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/gallery_face_detection.jpg" alt="Haar face detection" width="270"></a><br><sub><a href="examples/face_detection">Haar face detection</a></sub></td>
 </tr>
 <tr>
 <td align="center"><a href="examples/object_detection/augment_demo.py"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/gallery_augmentation.jpg" alt="Detection augmentation" width="270"></a><br><sub><a href="examples/object_detection/augment_demo.py">Detection augmentation</a></sub></td>
+<td align="center"><a href="paz/applications/detectors.py"><img src="https://raw.githubusercontent.com/oarriaga/altamira-data/master/images/paz_readme/gallery_yunet.jpg" alt="YuNet face detection" width="270"></a><br><sub><a href="paz/applications/detectors.py">YuNet face detection</a></sub></td>
 </tr>
 </table>
 
@@ -624,6 +625,7 @@ Application factories are listed in [paz/applications/\_\_init\_\_.py](paz/appli
 | EfficientDet D0-D7 | Object detection | [paz/models/detection/efficientdet](paz/models/detection/efficientdet) | [efficientdet](examples/efficientdet) |
 | RF-DETR Nano, Small, Medium, Base, Large | Object detection | [paz/models/detection/rf_detr](paz/models/detection/rf_detr) | [rf_detr](examples/rf_detr) |
 | PF-RPN | Class-agnostic object proposals | [paz/models/detection/pf_rpn](paz/models/detection/pf_rpn) | [pf_rpn](examples/pf_rpn) |
+| YuNet | Face detection | [paz/models/detection/yunet](paz/models/detection/yunet) | [detectors.py](paz/applications/detectors.py) |
 | Haar cascades | Face and eye detection | [paz/models/detection/haar_cascade.py](paz/models/detection/haar_cascade.py) | [face_detection](examples/face_detection) |
 | MiniXception | Emotion and gender classification | [paz/models/classification/xception.py](paz/models/classification/xception.py) | [emotion_classifier](examples/emotion_classifier) |
 | Prototypical networks | Few-shot classification | [paz/models/classification/protonet.py](paz/models/classification/protonet.py) | [prototypical_networks](examples/prototypical_networks) |
