@@ -843,3 +843,75 @@ def keep_valid(new_detections, reference):
     """Resets rows that were padding in `reference` back to -1."""
     valid = reference[:, 4:5] >= 0.0
     return jp.where(valid, new_detections, -1.0)
+
+
+def pixelate_ellipses(image, boxes, num_blocks):
+    """Replaces the ellipse inscribed in each box with a mosaic.
+
+    Each box is split into `num_blocks` by `num_blocks` blocks, and every
+    pixel of its ellipse takes the color of its block, averaged over a grid
+    of samples. Blocks grow with the box, so large faces are hidden as much
+    as small ones. Where ellipses overlap, the later box wins.
+
+    # Arguments
+    - `image`: Array of shape `(H, W, 3)`.
+    - `boxes`: Array of shape `(num_boxes, 4)` in corner form and pixel
+      coordinates. Boxes may reach beyond the image. Rows without width or
+      height are skipped, so boxes padded with `paz.boxes.pad` reuse one
+      compiled function.
+    - `num_blocks`: Integer. Number of blocks along each side of a box.
+
+    # Returns
+    Array of shape `(H, W, 3)` with the dtype of `image`.
+    """
+    boxes = boxes.astype("float32")
+    y = jp.arange(image.shape[0])[:, None]
+    x = jp.arange(image.shape[1])[None, :]
+    offsets = jp.arange(len(boxes)) * num_blocks**2
+
+    def assign_blocks(blocks, box_and_offset):
+        box, offset = box_and_offset
+        mask = compute_ellipse_mask(box)
+        box_blocks = compute_block_index(box) + offset
+        return jp.where(mask, box_blocks, blocks), None
+
+    def compute_ellipse_mask(box):
+        x_min, y_min, x_max, y_max = box
+        x_radius, y_radius = (x_max - x_min) / 2, (y_max - y_min) / 2
+        x_distance = (x - (x_min + x_radius)) / jp.maximum(x_radius, 0.5)
+        y_distance = (y - (y_min + y_radius)) / jp.maximum(y_radius, 0.5)
+        is_valid = (x_radius > 0) & (y_radius > 0)
+        return is_valid & (x_distance**2 + y_distance**2 <= 1.0)
+
+    def compute_block_index(box):
+        x_min, y_min, x_max, y_max = box
+        column = compute_block(x, x_min, x_max)
+        row = compute_block(y, y_min, y_max)
+        return row * num_blocks + column
+
+    def compute_block(coordinate, start, stop):
+        fraction = (coordinate - start) / jp.maximum(stop - start, 1.0)
+        block = jp.floor(fraction * num_blocks).astype("int32")
+        return jp.clip(block, 0, num_blocks - 1)
+
+    def compute_block_colors(box):
+        """Averages a four by four grid of pixels inside every block."""
+        x_min, y_min, x_max, y_max = box
+        num_samples = 4
+        num_points = num_blocks * num_samples
+        steps = (jp.arange(num_points) + 0.5) / num_points
+        columns = x_min + steps * (x_max - x_min)
+        rows = y_min + steps * (y_max - y_min)
+        columns = jp.clip(columns, 0, image.shape[1] - 1).astype("int32")
+        rows = jp.clip(rows, 0, image.shape[0] - 1).astype("int32")
+        pixels = image[rows[:, None], columns[None, :]].astype("float32")
+        shape = (num_blocks, num_samples, num_blocks, num_samples, -1)
+        return jp.mean(pixels.reshape(shape), axis=(1, 3))
+
+    no_blocks = jp.full(image.shape[:2], -1)
+    blocks = jax.lax.scan(assign_blocks, no_blocks, (boxes, offsets))[0]
+    colors = jax.vmap(compute_block_colors)(boxes)
+    colors = colors.reshape(-1, image.shape[-1])[jp.maximum(blocks, 0)]
+    is_integer = jp.issubdtype(image.dtype, jp.integer)
+    mosaic = (jp.round(colors) if is_integer else colors).astype(image.dtype)
+    return jp.where((blocks >= 0)[..., None], mosaic, image)

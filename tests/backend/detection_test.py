@@ -746,3 +746,43 @@ def test_random_flip_left_right_keeps_box_on_object():
     assert jp.allclose(flipped, jp.array([[70.0, 20.0, 90.0, 40.0, 1.0]]))
     assert jp.all(image[20:40, 70:90] == 1.0)
     assert float(image.sum()) == 20 * 20 * 3
+
+
+def pixelate_random_image(boxes):
+    key = jax.random.PRNGKey(0)
+    image = jax.random.randint(key, (120, 160, 3), 0, 256).astype("uint8")
+    return image, paz.detection.pixelate_ellipses(image, jp.array(boxes), 4)
+
+
+def test_pixelate_ellipses_keeps_pixels_outside_ellipses():
+    image, pixelated = pixelate_random_image([[40, 20, 120, 100]])
+    corners = (slice(20, 30), slice(40, 50))
+    outside = (slice(0, 20), slice(None))
+    assert jp.array_equal(pixelated[corners], image[corners])
+    assert jp.array_equal(pixelated[outside], image[outside])
+
+
+def test_pixelate_ellipses_fills_each_block_with_one_color():
+    image, pixelated = pixelate_random_image([[40, 20, 120, 100]])
+    inner_block = pixelated[45:60, 65:80].reshape(-1, 3)
+    assert len(np.unique(np.array(inner_block), axis=0)) == 1
+    assert not jp.array_equal(pixelated[60, 80], image[60, 80])
+
+
+def test_pixelate_ellipses_skips_padded_boxes():
+    image, pixelated = pixelate_random_image([[-1, -1, -1, -1]])
+    assert jp.array_equal(pixelated, image)
+
+
+def test_pixelate_ellipses_covers_faces_cut_by_image_border():
+    image, pixelated = pixelate_random_image([[-60, 20, 60, 100]])
+    border_column = (slice(40, 80), 0)
+    unchanged = pixelated[border_column] == image[border_column]
+    assert not jp.any(jp.all(unchanged, axis=-1))
+
+
+def test_pixelate_ellipses_keeps_float_colors():
+    image = jp.full((120, 160, 3), 0.3, "float32")
+    boxes = jp.array([[40, 20, 120, 100]])
+    pixelated = paz.detection.pixelate_ellipses(image, boxes, 4)
+    assert jp.allclose(pixelated, 0.3)
