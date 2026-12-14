@@ -695,3 +695,73 @@ def DetectMiniXception(classify, names, box_scale, draw):
         return predictions
 
     return (lambda x: (y := call(x), draw(x, *y))) if callable(draw) else call
+
+
+def DetectFacesYuNet(score_thresh=0.6, IOU_thresh=0.3, top_k=1000, draw=None):
+    """Detects faces with YuNet.
+
+    # Arguments
+    - `score_thresh`: Float. Faces scoring below it are dropped.
+    - `IOU_thresh`: Float. IOU above which overlapping faces are suppressed.
+    - `top_k`: Integer. Number of best scoring cells kept before suppression.
+    - `draw`: `None` draws the boxes in green. A callable is called as
+      `draw(image, boxes, scores)`. Any other value, such as `False`,
+      disables drawing.
+
+    # Returns
+    Callable taking an RGB image of shape `(H, W, 3)`. Without drawing it
+    returns `(boxes, scores)`: the `int32` face boxes in corner form and
+    pixel coordinates of the input image, and their scores. With drawing it
+    returns `((boxes, scores), drawn_image)`.
+    """
+    model = paz.models.YuNet()
+    model.load_weights(paz.models.detection.yunet.download_weights(model))
+    forward = jax.jit(lambda x: model(x))
+    draw = draw_faces if draw is None else draw
+    args = model.input_shape[1:3], score_thresh, IOU_thresh, top_k, draw
+    return YuNet(forward, *args)
+
+
+def YuNet(forward, input_size, score_thresh, IOU_thresh, top_k, draw):
+    decode = jax.jit(paz.lock(decode_faces, compute_cells(*input_size)))
+    select = jax.jit(paz.lock(select_faces, score_thresh, IOU_thresh, top_k))
+
+    def call(image):
+        inputs, scale = scaled_resize(paz.to_numpy(image), input_size[0])
+        classes, objects, boxes = forward(inputs[..., ::-1])[:3]
+        faces = select(decode(classes[0], objects[0], boxes[0]))
+        faces = faces[faces[:, 4] > 0]
+        boxes = paz.boxes.clip(faces[:, :4] * scale, *image.shape[:2])
+        return boxes.astype("int32"), faces[:, 4]
+
+    return (lambda x: (y := call(x), draw(x, *y))) if callable(draw) else call
+
+
+def compute_cells(H, W):
+    """Returns the `(x, y, stride)` of every cell, in model output order."""
+    cells = []
+    for stride in (8, 16, 32):
+        x, y = jp.meshgrid(jp.arange(W // stride), jp.arange(H // stride))
+        strides = jp.full(x.size, stride)
+        cells.append(jp.stack([x.ravel(), y.ravel(), strides], axis=1))
+    return jp.concatenate(cells).astype("float32")
+
+
+def decode_faces(classes, objects, boxes, cells):
+    """Returns `[x_min, y_min, x_max, y_max, score]` rows in input pixels."""
+    scores = jp.sqrt(jp.clip(classes, 0, 1) * jp.clip(objects, 0, 1))
+    centers = (cells[:, :2] + boxes[:, :2]) * cells[:, 2:]
+    sizes = jp.exp(boxes[:, 2:]) * cells[:, 2:]
+    corners = paz.boxes.to_corner_form(jp.concatenate([centers, sizes], 1))
+    return jp.concatenate([corners, scores], axis=1)
+
+
+def select_faces(detections, score_thresh, IOU_thresh, top_k):
+    """Keeps the best non-overlapping faces scoring above `score_thresh`."""
+    is_face = detections[:, 4:] >= score_thresh
+    detections = jp.where(is_face, detections, 0.0)
+    return paz.detection.apply_NMS(detections, IOU_thresh, top_k)
+
+
+def draw_faces(image, boxes, scores):
+    return paz.draw.boxes(image, boxes, paz.draw.GREEN)

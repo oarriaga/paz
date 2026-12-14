@@ -4,6 +4,7 @@ import numpy as np
 import paz
 from paz.applications.detectors import DetectMiniXception
 from paz.applications.detectors import EfficientDet
+from paz.applications.detectors import YuNet
 
 
 def build_fake_efficientdet(shifts):
@@ -52,3 +53,21 @@ def test_DetectMiniXception_keeps_face_at_image_border(monkeypatch):
     boxes, labels, scores = detect(np.zeros((180, 200, 3), "uint8"))
     assert boxes.tolist() == [[0, 7, 155, 168]]
     assert labels.tolist() == [1]
+
+
+def build_fake_yunet(row, column):
+    """Predicts one 32 pixel face centered on a stride 8 cell."""
+    classes = np.zeros((1, 8400, 1), "float32")
+    classes[0, row * 80 + column] = 1.0
+    boxes = np.zeros((1, 8400, 4), "float32")
+    boxes[0, :, :2], boxes[0, :, 2:] = 0.5, np.log(4.0)
+    landmarks = np.zeros((1, 8400, 10), "float32")
+    return lambda image: (classes, classes, boxes, landmarks)
+
+
+def test_YuNet_maps_cell_to_input_pixels():
+    forward = build_fake_yunet(row=5, column=10)
+    detect = YuNet(forward, (640, 640), 0.6, 0.3, 100, False)
+    boxes, scores = detect(np.zeros((960, 1280, 3), "uint8"))
+    assert boxes.tolist() == [[136, 56, 200, 120]]
+    assert np.allclose(scores, [1.0])
