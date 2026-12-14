@@ -617,17 +617,24 @@ def pixelate_ellipses(image, boxes, num_blocks):
     Array of shape `(H, W, 3)` with the dtype of `image`.
     """
     boxes = boxes.astype("float32")
-    y, x = jp.mgrid[:image.shape[0], :image.shape[1]]
-    masks = jax.vmap(compute_ellipse_mask, (None, None, 0))(x, y, boxes)
-    owners = (len(boxes) - 1) - jp.argmax(masks[::-1], axis=0)
-    x_min, y_min, x_max, y_max = jp.moveaxis(boxes[owners], -1, 0)
-    column = compute_block(x, x_min, x_max, num_blocks)
-    row = compute_block(y, y_min, y_max, num_blocks)
+    y = jp.arange(image.shape[0])[:, None]
+    x = jp.arange(image.shape[1])[None, :]
+    offsets = jp.arange(len(boxes)) * num_blocks**2
+
+    def assign_blocks(blocks, box_and_offset):
+        box, offset = box_and_offset
+        mask = compute_ellipse_mask(x, y, box)
+        box_blocks = compute_block_index(x, y, box, num_blocks) + offset
+        return jp.where(mask, box_blocks, blocks), None
+
+    no_blocks = jp.full(image.shape[:2], -1)
+    blocks = jax.lax.scan(assign_blocks, no_blocks, (boxes, offsets))[0]
     sample = jax.vmap(compute_block_colors, (None, 0, None))
-    colors = sample(image, boxes, num_blocks)[owners, row, column]
+    colors = sample(image, boxes, num_blocks).reshape(-1, image.shape[-1])
+    colors = colors[jp.maximum(blocks, 0)]
     is_integer = jp.issubdtype(image.dtype, jp.integer)
     mosaic = (jp.round(colors) if is_integer else colors).astype(image.dtype)
-    return jp.where(jp.any(masks, axis=0)[..., None], mosaic, image)
+    return jp.where((blocks >= 0)[..., None], mosaic, image)
 
 
 def compute_ellipse_mask(x, y, box):
@@ -637,6 +644,13 @@ def compute_ellipse_mask(x, y, box):
     y_distance = (y - (y_min + y_radius)) / jp.maximum(y_radius, 0.5)
     is_valid = (x_radius > 0) & (y_radius > 0)
     return is_valid & (x_distance**2 + y_distance**2 <= 1.0)
+
+
+def compute_block_index(x, y, box, num_blocks):
+    x_min, y_min, x_max, y_max = box
+    column = compute_block(x, x_min, x_max, num_blocks)
+    row = compute_block(y, y_min, y_max, num_blocks)
+    return row * num_blocks + column
 
 
 def compute_block(coordinate, start, stop, num_blocks):

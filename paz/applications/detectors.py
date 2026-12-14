@@ -714,15 +714,31 @@ def DetectFacesYuNet(score_thresh=0.6, IOU_thresh=0.3, top_k=1000, draw=None):
     pixel coordinates of the input image, and their scores. With drawing it
     returns `((boxes, scores), drawn_image)`.
     """
+    draw = draw_faces if draw is None else draw
+    args = score_thresh, IOU_thresh, top_k, draw
+    return YuNet(*load_yunet(), *args)
+
+
+def load_yunet():
     model = paz.models.YuNet()
     model.load_weights(paz.models.detection.yunet.download_weights(model))
-    forward = jax.jit(lambda x: model(x))
-    draw = draw_faces if draw is None else draw
-    args = model.input_shape[1:3], score_thresh, IOU_thresh, top_k, draw
-    return YuNet(forward, *args)
+    return jax.jit(lambda x: model(x)), model.input_shape[1:3]
 
 
 def YuNet(forward, input_size, score_thresh, IOU_thresh, top_k, draw):
+    args = forward, input_size, score_thresh, IOU_thresh, top_k
+    detect = build_face_detector(*args)
+
+    def call(image):
+        boxes, scores = detect(image)
+        boxes = paz.boxes.clip(boxes, *paz.image.get_size(image))
+        return boxes.astype("int32"), scores
+
+    return (lambda x: (y := call(x), draw(x, *y))) if callable(draw) else call
+
+
+def build_face_detector(forward, input_size, score_thresh, IOU_thresh, top_k):
+    """Returns face boxes in image pixels, reaching beyond the image border."""
     decode = paz.lock(decode_faces, compute_cells(*input_size))
     select = paz.lock(select_faces, score_thresh, IOU_thresh, top_k)
 
@@ -740,27 +756,27 @@ def YuNet(forward, input_size, score_thresh, IOU_thresh, top_k, draw):
         scale = jp.minimum(H_input / H, W_input / W)
         image_box = H_input / scale, W_input / scale
         boxes = paz.boxes.resize(boxes, H_input, W_input, *image_box)
-        boxes = paz.boxes.clip(boxes, H, W)
-        faces = paz.detection.merge(boxes, scores)
-        return paz.detection.filter_by_score(faces, score_thresh, -1)
+        return paz.detection.merge(boxes, scores)
 
     # The image size is an argument so the model compiles only once.
     @jax.jit
-    def detect(inputs, image_size):
+    def compute_faces(inputs, image_size):
         # The batch holds one image, so its axis is dropped.
         outputs = [jp.squeeze(output, axis=0) for output in forward(inputs)]
         classes, objects, boxes, landmarks = outputs
         faces = select(decode(classes, objects, boxes))
         return postprocess(faces, *image_size)
 
-    def call(image):
+    def detect(image):
         image_size = jp.array(paz.image.get_size(image), "float32")
-        faces = detect(preprocess(image), image_size)
-        faces = paz.detection.remove_invalid(faces)
+        faces = compute_faces(preprocess(image), image_size)
         boxes, scores = paz.detection.split(faces)
-        return boxes.astype("int32"), jp.squeeze(scores, axis=1)
+        scores = jp.squeeze(scores, axis=1)
+        # Boxes may reach beyond the image, so rows are kept by score.
+        is_face = scores > 0
+        return boxes[is_face], scores[is_face]
 
-    return (lambda x: (y := call(x), draw(x, *y))) if callable(draw) else call
+    return detect
 
 
 def compute_cells(H, W):
@@ -814,7 +830,7 @@ def AnonymizeFacesYuNet(score_thresh=0.3, box_scale=1.3, num_blocks=8):
     `(boxes, anonymized_image)`: the scaled `int32` face boxes in corner form
     and pixel coordinates, and the image with every face pixelated.
     """
-    detect = DetectFacesYuNet(score_thresh, draw=False)
+    detect = build_face_detector(*load_yunet(), score_thresh, 0.3, 1000)
     pixelate = jax.jit(paz.lock(paz.draw.pixelate_ellipses, num_blocks))
 
     def call(image):
