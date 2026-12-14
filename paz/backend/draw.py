@@ -595,3 +595,62 @@ def stack_side_by_side(image_A, image_B):
     canvas[:image_A.shape[0], :image_A.shape[1]] = image_A
     canvas[:image_B.shape[0], image_A.shape[1]:] = image_B
     return canvas, image_A.shape[1]
+
+
+def pixelate_ellipses(image, boxes, num_blocks):
+    """Replaces the ellipse inscribed in each box with a mosaic.
+
+    Each box is split into `num_blocks` by `num_blocks` blocks, and every
+    pixel of its ellipse takes the color of its block, averaged over a grid
+    of samples. Blocks grow with the box, so large faces are hidden as much
+    as small ones. Where ellipses overlap, the later box wins.
+
+    # Arguments
+    - `image`: Array of shape `(H, W, 3)`.
+    - `boxes`: Array of shape `(num_boxes, 4)` in corner form and pixel
+      coordinates. Rows with a negative coordinate are skipped, so boxes
+      padded with `paz.boxes.pad` reuse one compiled function.
+    - `num_blocks`: Integer. Number of blocks along each side of a box.
+
+    # Returns
+    Array of shape `(H, W, 3)` with the dtype of `image`.
+    """
+    boxes = boxes.astype("float32")
+    y, x = jp.mgrid[:image.shape[0], :image.shape[1]]
+    masks = jax.vmap(compute_ellipse_mask, (None, None, 0))(x, y, boxes)
+    owners = (len(boxes) - 1) - jp.argmax(masks[::-1], axis=0)
+    x_min, y_min, x_max, y_max = jp.moveaxis(boxes[owners], -1, 0)
+    column = compute_block(x, x_min, x_max, num_blocks)
+    row = compute_block(y, y_min, y_max, num_blocks)
+    sample = jax.vmap(compute_block_colors, (None, 0, None))
+    colors = sample(image, boxes, num_blocks)[owners, row, column]
+    mosaic = jp.round(colors).astype(image.dtype)
+    return jp.where(jp.any(masks, axis=0)[..., None], mosaic, image)
+
+
+def compute_ellipse_mask(x, y, box):
+    x_min, y_min, x_max, y_max = box
+    x_radius, y_radius = (x_max - x_min) / 2, (y_max - y_min) / 2
+    x_distance = (x - (x_min + x_radius)) / jp.maximum(x_radius, 0.5)
+    y_distance = (y - (y_min + y_radius)) / jp.maximum(y_radius, 0.5)
+    is_valid = jp.all(box >= 0) & (x_radius > 0) & (y_radius > 0)
+    return is_valid & (x_distance**2 + y_distance**2 <= 1.0)
+
+
+def compute_block(coordinate, start, stop, num_blocks):
+    fraction = (coordinate - start) / jp.maximum(stop - start, 1.0)
+    block = jp.floor(fraction * num_blocks).astype("int32")
+    return jp.clip(block, 0, num_blocks - 1)
+
+
+def compute_block_colors(image, box, num_blocks):
+    """Averages a four by four grid of pixels inside every block."""
+    x_min, y_min, x_max, y_max = box
+    num_samples = 4
+    num_points = num_blocks * num_samples
+    steps = (jp.arange(num_points) + 0.5) / num_points
+    columns = (x_min + steps * (x_max - x_min)).astype("int32")
+    rows = (y_min + steps * (y_max - y_min)).astype("int32")
+    pixels = image[rows[:, None], columns[None, :]].astype("float32")
+    shape = (num_blocks, num_samples, num_blocks, num_samples, -1)
+    return jp.mean(pixels.reshape(shape), axis=(1, 3))

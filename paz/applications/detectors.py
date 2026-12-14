@@ -796,3 +796,33 @@ def select_faces(detections, score_thresh, IOU_thresh, top_k):
 
 def draw_faces(image, boxes, scores):
     return paz.draw.boxes(image, boxes, paz.draw.GREEN)
+
+
+def AnonymizeFacesYuNet(score_thresh=0.3, box_scale=1.3, num_blocks=8):
+    """Detects faces with YuNet and pixelates an ellipse over each one.
+
+    # Arguments
+    - `score_thresh`: Float. Faces scoring below it are left untouched. Low
+      by default, since a missed face is not anonymized.
+    - `box_scale`: Factor that scales each face box so that the ellipse
+      also covers the chin, the hairline and the ears.
+    - `num_blocks`: Integer. Number of mosaic blocks along each side of a
+      face box.
+
+    # Returns
+    Callable taking an RGB image of shape `(H, W, 3)` and returning
+    `(boxes, anonymized_image)`: the scaled `int32` face boxes in corner form
+    and pixel coordinates, and the image with every face pixelated.
+    """
+    detect = DetectFacesYuNet(score_thresh, draw=False)
+    pixelate = jax.jit(paz.lock(paz.draw.pixelate_ellipses, num_blocks))
+
+    def call(image):
+        boxes, scores = detect(image)
+        boxes = paz.boxes.scale(boxes, box_scale, box_scale)
+        boxes = paz.boxes.clip(boxes, *image.shape[:2]).astype("int32")
+        # Padding to a multiple of 16 bounds recompiles without dropping faces.
+        padded_boxes = paz.boxes.pad(boxes, 16 * (len(boxes) // 16 + 1))
+        return boxes, pixelate(image, padded_boxes)
+
+    return call
