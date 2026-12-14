@@ -1,15 +1,17 @@
 # COCO val2017 image 5001, CC BY 2.0
 import argparse
 
+import numpy as np
 import paz
 
-from style import GALLERY_SIZE
-from style import load_coco_photo, crop_to_gallery, downsample
+from style import CORAL, GALLERY_SIZE
+from style import load_coco_photo, crop_to_gallery, downsample, to_uint8
 
 
 def draw_faces(photo, H, W):
-    detect = paz.applications.DetectFacesYuNet()
-    detections, image = detect(photo)
+    detect = paz.applications.DetectFacesYuNet(draw=False)
+    boxes, scores = detect(photo)
+    image = paz.draw.boxes(np.array(photo), boxes, to_uint8(CORAL), 3)
     image = crop_to_gallery(image, (0, 0), photo.shape[1])
     return downsample(paz.image.normalize(image), (H, W))
 
