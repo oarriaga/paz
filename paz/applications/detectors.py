@@ -747,8 +747,10 @@ def YuNet(forward, input_size, score_thresh, IOU_thresh, top_k, draw):
     # The image size is an argument so the model compiles only once.
     @jax.jit
     def detect(inputs, image_size):
-        classes, objects, boxes = forward(inputs)[:3]
-        faces = select(decode(classes[0], objects[0], boxes[0]))
+        # The batch holds one image, so its axis is dropped.
+        outputs = [jp.squeeze(output, axis=0) for output in forward(inputs)]
+        classes, objects, boxes, landmarks = outputs
+        faces = select(decode(classes, objects, boxes))
         return postprocess(faces, *image_size)
 
     def call(image):
@@ -756,7 +758,7 @@ def YuNet(forward, input_size, score_thresh, IOU_thresh, top_k, draw):
         faces = detect(preprocess(image), image_size)
         faces = paz.detection.remove_invalid(faces)
         boxes, scores = paz.detection.split(faces)
-        return boxes.astype("int32"), scores[:, 0]
+        return boxes.astype("int32"), jp.squeeze(scores, axis=1)
 
     return (lambda x: (y := call(x), draw(x, *y))) if callable(draw) else call
 
