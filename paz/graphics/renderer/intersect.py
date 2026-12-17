@@ -48,18 +48,18 @@ def find_closest(hit_masks, depths, surfaces, is_inside):
     return paz.graphics.Hit(*closest, indices)
 
 
-def compute_triangle_hit(compiled, rays, face_chunk):
+def compute_triangle_hit(compiled, rays, trace_faces):
     if compiled.triangles is None:
         triangle_hit = None
     else:
-        triangle_hit = build_triangle_hit(compiled, rays, face_chunk)
+        triangle_hit = build_triangle_hit(compiled, rays, trace_faces)
     return triangle_hit
 
 
-def build_triangle_hit(compiled, rays, face_chunk):
+def build_triangle_hit(compiled, rays, trace_faces):
     triangles = compiled.triangles
     face_mask = compiled.triangle_mask[triangles.primitive_index]
-    args = triangles, face_mask, rays, face_chunk
+    args = triangles, face_mask, rays, trace_faces
     result = paz.graphics.mesh.intersect_triangles(*args)
     hit_mask, depth, points, normals, eyes, face_index, u, v = result
     primitive = triangles.primitive_index[face_index]

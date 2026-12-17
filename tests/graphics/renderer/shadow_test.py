@@ -193,5 +193,8 @@ def test_a_triangle_does_not_shadow_itself():
     normals = paz.algebra.normalize(jp.array([[0.0, 0.1, -1.0]]))
     faces = jp.zeros(1, dtype=jp.int32)
     receiver = shadow.Receiver(points, normals, faces - 1, faces)
-    occlusion = shadow.compute_occlusion(compiled, receiver, light, 1024)
+    lock_faces = paz.graphics.renderer.lock_chunked_faces
+    trace_faces = lock_faces(compiled.triangles, 1024)
+    occlusion_args = compiled, receiver, light, trace_faces
+    occlusion = shadow.compute_occlusion(*occlusion_args)
     assert jp.all(occlusion == 0.0)

@@ -31,7 +31,7 @@ def build_triangle_receiver(triangle_hit):
     return Receiver(*args, triangle_hit.face_index)
 
 
-def compute_occlusion(compiled, receiver, light, face_chunk):
+def compute_occlusion(compiled, receiver, light, trace_faces):
     directions, distance = compute_light_directions(light, receiver.points)
     origins = compute_shadow_ray_origins(receiver.points, receiver.normals)
     rows = []
@@ -39,7 +39,7 @@ def compute_occlusion(compiled, receiver, light, face_chunk):
         shape_args = compiled, receiver, origins, directions
         rows.append(compute_shape_blockers(*shape_args))
     if compiled.triangles is not None:
-        blocker_args = compiled, receiver, (origins, directions), face_chunk
+        blocker_args = compiled, receiver, (origins, directions), trace_faces
         rows.append(compute_triangle_blockers(*blocker_args))
     masks = jp.concatenate([row[0] for row in rows], axis=0)
     depths = jp.concatenate([row[1] for row in rows], axis=0)
@@ -62,12 +62,9 @@ def compute_shape_blockers(compiled, receiver, origins, directions):
     return select_shadow_depths(*depth_args)
 
 
-def compute_triangle_blockers(compiled, receiver, rays, face_chunk):
-    triangles = compiled.triangles
+def compute_triangle_blockers(compiled, receiver, rays, trace_faces):
     face_mask = compute_casting_faces(compiled)
-    args = triangles.vertices, triangles.faces, face_mask, rays
-    result = paz.graphics.mesh.intersect_masked(*args, face_chunk)
-    hit_mask, depth, _, _, face_index = result
+    hit_mask, depth, _, _, face_index = trace_faces(face_mask, rays)
     hit_mask = jp.logical_and(hit_mask, face_index != receiver.faces)
     hit_mask = jp.logical_and(hit_mask, depth > TRIANGLE_SELF_HIT_EPSILON)
     depth = jp.where(hit_mask, depth, paz.graphics.FARAWAY)
