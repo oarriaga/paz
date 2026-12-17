@@ -14,8 +14,9 @@ def trace(scene, origin, direction, num_steps):
     lights = [PointLight(jp.ones(3), jp.array([0.0, 10.0, 10.0]))]
     compiled = paz.graphics.scene.compile(scene, lights, None, None)
     state = rays.initialize_state((origin[None], direction[None]))
+    tracers = paz.graphics.renderer.build_tracers(compiled, 128)
     for step_arg in range(num_steps):
-        state = rays.bounce(state, step_arg, compiled, False, 128)
+        state = rays.bounce(state, step_arg, compiled, False, tracers)
     return state.rays[1][0], state.refractive_index[0]
 
 

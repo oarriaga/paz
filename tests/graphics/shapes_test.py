@@ -161,7 +161,7 @@ def intersect_brute_force(transforms, types, rays):
 def test_find_closest_matches_brute_force(num_shapes, max_leaf_size):
     transforms, types = build_random_shapes(num_shapes)
     rays = build_shape_rays(2000)
-    bounds = paz.graphics.shapes.compute_bounds(transforms)
+    bounds = paz.graphics.shapes.compute_bounds(transforms, types)
     tree = paz.graphics.bvh.build(*bounds, max_leaf_size)
     args = transforms, types, rays, tree
     hit_mask, depth, index = paz.graphics.shapes.find_closest(*args)
@@ -175,7 +175,7 @@ def test_find_closest_matches_brute_force(num_shapes, max_leaf_size):
 def test_compute_bounds_contain_hit_points():
     transforms, types = build_random_shapes(40)
     rays = build_shape_rays(3000)
-    lower, upper = paz.graphics.shapes.compute_bounds(transforms)
+    lower, upper = paz.graphics.shapes.compute_bounds(transforms, types)
     hit_mask, _, index, points = intersect_brute_force(transforms, types, rays)
     points = jp.take_along_axis(points, index[None, :, None], 0)[0]
     is_above = points >= lower[index] - 1e-3
@@ -188,7 +188,7 @@ def test_find_closest_depth_is_differentiable():
     rays = build_shape_rays(500)
 
     def sum_depth(transforms):
-        bounds = paz.graphics.shapes.compute_bounds(transforms)
+        bounds = paz.graphics.shapes.compute_bounds(transforms, types)
         tree = paz.graphics.bvh.build(*bounds, 2)
         args = transforms, types, rays, tree
         hit_mask, depth, _ = paz.graphics.shapes.find_closest(*args)

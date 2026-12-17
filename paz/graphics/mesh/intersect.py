@@ -157,7 +157,7 @@ def intersect_tree(vertices, faces, face_mask, rays, tree, leaf_corners):
     """
     leaf_mask = paz.graphics.bvh.gather_leaves(tree, face_mask)
     search_args = tree, compute_leaf_depths, (leaf_corners, leaf_mask)
-    search = paz.graphics.bvh.find_closest(*search_args, *rays)
+    search = paz.graphics.bvh.find_closest(*search_args, rays)
     is_found, face_index, _ = search
     corners = vertices[faces[face_index]]
     _, depth, u, v = jax.vmap(solve_corners)(corners, *rays)

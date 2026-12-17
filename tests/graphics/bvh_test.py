@@ -48,7 +48,7 @@ def compute_box_depths(boxes, origin, direction):
 def find_closest(lower, upper, origins, directions, max_leaf_size):
     tree = bvh.build(lower, upper, max_leaf_size)
     leaf_data = bvh.gather_leaves(tree, (lower, upper))
-    args = tree, compute_box_depths, leaf_data, origins, directions
+    args = tree, compute_box_depths, leaf_data, (origins, directions)
     return bvh.find_closest(*args), tree
 
 
@@ -176,3 +176,29 @@ def test_find_closest_is_jit_compatible():
     expected = find_closest(lower, upper, *rays, 4)[0]
     for actual, wanted in zip(search(lower, upper, *rays, 4)[0], expected):
         assert jp.array_equal(actual, wanted)
+
+
+def compute_depths_with_unbounded(boxes, origin, direction):
+    # A primitive with an infinite box is hit by every ray at depth 2.
+    depths = compute_box_depths(boxes, origin, direction)
+    return jp.where(jp.isinf(boxes[0][:, 0]), 2.0, depths)
+
+
+def test_find_closest_tests_unbounded_boxes():
+    lower, upper = build_boxes(40, 3)
+    rays = build_rays(500, 4)
+    is_hit, index = find_closest_brute_force(lower, upper, *rays)
+    compute_depths = jax.vmap(compute_box_depths, (None, 0, 0))
+    depths = jp.min(compute_depths((lower, upper), *rays), axis=1)
+    unbounded = jp.full((1, 3), jp.inf)
+    lower = jp.concatenate([lower, -unbounded])
+    upper = jp.concatenate([upper, unbounded])
+    tree = bvh.build(lower, upper, 2)
+    leaf_data = bvh.gather_leaves(tree, (lower, upper))
+    search_args = tree, compute_depths_with_unbounded, leaf_data, rays
+    actual_hit, actual_index, _ = bvh.find_closest(*search_args)
+    assert jp.any(depths < 2.0) and jp.any(depths > 2.0)
+    assert jp.all(actual_hit)
+    assert jp.array_equal(actual_index, jp.where(depths < 2.0, index, 40))
+    finite_upper = jp.where(jp.isfinite(tree.upper), tree.upper, 0.0)
+    assert jp.max(finite_upper) < jp.max(upper[:40]) + 1e-3

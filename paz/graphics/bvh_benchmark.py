@@ -9,6 +9,7 @@ import argparse
 import json
 import time
 from collections import namedtuple
+from functools import partial
 
 import jax
 import jax.numpy as jp
@@ -152,7 +153,7 @@ def count_steps(case, camera, max_leaf_size):
     face_mask = jp.ones(len(triangles.faces), dtype=bool)
     leaf_data = corners, bvh.gather_leaves(tree, face_mask)
     search_args = tree, mesh.intersect.compute_leaf_depths, leaf_data
-    num_steps = bvh.find_closest(*search_args, *rays)[2]
+    num_steps = bvh.find_closest(*search_args, rays)[2]
     return float(jp.mean(num_steps)), int(jp.max(num_steps))
 
 
@@ -246,7 +247,8 @@ def find_closest_shape_brute_force(transforms, types, rays):
 
 
 def find_closest_shape(transforms, types, rays, max_leaf_size):
-    tree = bvh.build(*shapes.compute_bounds(transforms), max_leaf_size)
+    bounds = shapes.compute_bounds(transforms, types)
+    tree = bvh.build(*bounds, max_leaf_size)
     return shapes.find_closest(transforms, types, rays, tree)
 
 
@@ -278,6 +280,43 @@ def run_shape_sweep(camera, shape_counts, leaf_sizes, max_pairs):
     return rows
 
 
+def render_shapes(transforms, types, render, camera, chunk_size):
+    floor = paz.SE3.translation(jp.array([0.0, -2.0, 0.0]))
+    nodes = [paz.graphics.Plane(floor)]
+    for transform, type in zip(transforms, types):
+        nodes.append(paz.graphics.Shape(transform, type, Material()))
+    args = *camera, Scene(nodes), None, build_lights(1), (1, 1), chunk_size
+    return render(*args, shadows=True)
+
+
+def run_shape_render_sweep(camera, chunk_size, shape_counts, leaf_sizes):
+    print("\nmany analytic shapes, render with shadows", flush=True)
+    rows = []
+    for num_shapes in shape_counts:
+        transforms, types = build_random_shapes(num_shapes)
+        time_args = transforms, types, camera, chunk_size
+        brute = time_shape_render(paz.graphics.render, *time_args)
+        tree = {}
+        for leaf in leaf_sizes:
+            render = partial(paz.graphics.render_bvh, max_leaf_size=leaf)
+            tree[leaf] = time_shape_render(render, *time_args)
+        best = min(tree, key=tree.get)
+        row = {"sweep": "shape render", "shapes": num_shapes, "brute": brute}
+        row.update(tree=tree[best], leaf=best, all_leaves=tree)
+        row.update(speedup=brute / tree[best])
+        rows.append(row)
+        fields = num_shapes, brute, tree[best], best, row["speedup"]
+        template = "shapes %6d  brute  %9.4f s  tree %8.4f s (leaf %2d)"
+        print(template % fields[:4] + "  x%7.1f" % fields[4], flush=True)
+    return rows
+
+
+def time_shape_render(render, transforms, types, camera, chunk_size):
+    lock_args = types.tolist(), render, camera, chunk_size
+    render_transforms = jax.jit(paz.lock(render_shapes, *lock_args))
+    return measure(render_transforms, transforms)[0]
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     add = parser.add_argument
@@ -295,7 +334,10 @@ if __name__ == "__main__":
     leaves, pairs = args.leaf_sizes, args.max_pairs
     settings = 1, (1, 1), args.chunk_size, leaves, pairs
     subdivisions = range(1, args.max_subdivisions + 1)
-    rows = []
+    # Brute force over a thousand shapes needs half of a 16 GB device,
+    # so this sweep runs before the others leave memory in use.
+    render_args = camera, args.chunk_size, [4, 16, 64, 256, 1024], leaves
+    rows = run_shape_render_sweep(*render_args)
 
     sweep = paz.lock(run_sweep, camera, settings, lock_render)
     cases = [build_sphere_case(arg) for arg in subdivisions]

@@ -49,8 +49,7 @@ def compute_selected_shadow_depths(camera_pose, image_shape=(120, 160)):
     rays = paz.graphics.camera.build_rays(image_shape, intrinsics, camera_pose)
     compiled = paz.graphics.scene.compile(scene, lights, None)
     shapes, mask, lights = compiled.shapes, compiled.mask, compiled.lights
-    candidates = intersect.build_candidates(compiled, rays, None)
-    closest = intersect.find_closest(*candidates)
+    closest = intersect.intersect_shape_rows(compiled, rays)
     vector = lights[0].position - closest.point
     distance = jp.squeeze(paz.algebra.compute_norms(vector, 1), axis=1)
     light_directions = vector / jp.expand_dims(distance, 1)
@@ -193,8 +192,7 @@ def test_a_triangle_does_not_shadow_itself():
     normals = paz.algebra.normalize(jp.array([[0.0, 0.1, -1.0]]))
     faces = jp.zeros(1, dtype=jp.int32)
     receiver = shadow.Receiver(points, normals, faces - 1, faces)
-    lock_faces = paz.graphics.renderer.lock_chunked_faces
-    trace_faces = lock_faces(compiled.triangles, 1024)
-    occlusion_args = compiled, receiver, light, trace_faces
+    tracers = paz.graphics.renderer.build_tracers(compiled, 1024)
+    occlusion_args = compiled, receiver, light, tracers
     occlusion = shadow.compute_occlusion(*occlusion_args)
     assert jp.all(occlusion == 0.0)

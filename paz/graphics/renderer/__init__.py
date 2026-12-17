@@ -1,3 +1,4 @@
+from collections import namedtuple
 from functools import partial
 
 import jax
@@ -5,7 +6,13 @@ import jax.numpy as jp
 
 import paz
 
-from paz.graphics.renderer import rays, tiling
+from paz.graphics.renderer import intersect, rays, shadow, tiling
+
+Tracers = namedtuple("Tracers", ["shapes", "shape_blockers", "faces"])
+
+# Measured with shadows on an RTX A4000: testing every shape is faster
+# than the tree up to about 16 shapes (about 64 on CPU).
+MIN_TREE_SHAPES = 16
 
 # TODO retune: measured best under 6k faces, but 2048 is 1.75x faster
 # at 82k, so this is wrong for the room-scale meshes ahead.
@@ -57,8 +64,8 @@ def render(
     ```
     """
     compiled = paz.graphics.scene.compile(scene, lights, mask, shadow_mask)
-    trace_faces = lock_chunked_faces(compiled.triangles, face_chunk_size)
-    ray_args = compiled, shadows, num_bounces, trace_faces, chunk_size
+    tracers = build_tracers(compiled, face_chunk_size)
+    ray_args = compiled, shadows, num_bounces, tracers, chunk_size
     return render_compiled(shape, intrinsics, pose, tiles, ray_args)
 
 
@@ -66,15 +73,17 @@ def render_bvh(
     shape, intrinsics, pose, scene, mask, lights, tiles, chunk_size,
     shadows=False, shadow_mask=None, num_bounces=1, max_leaf_size=1,
 ):
-    """Render like `render`, finding mesh faces with a bounding volume tree.
+    """Render like `render`, finding hits with bounding volume trees.
 
-    The tree is rebuilt from the mesh vertices on every call, and it only
-    selects the face each ray hits, so images and gradients match `render`.
-    It is faster than `render` for scenes with many faces.
+    One tree holds the mesh faces and another the shapes. Both are rebuilt
+    on every call and only select what each ray hits, so images and
+    gradients match `render`. It is faster than `render` for scenes with
+    many faces or many shapes. Fewer than `MIN_TREE_SHAPES` shapes are
+    tested one by one as in `render`.
 
     # Arguments
-    - `max_leaf_size`: Int. Number of faces per tree leaf. Larger leaves
-      visit fewer nodes and test more faces per node.
+    - `max_leaf_size`: Int. Number of faces or shapes per tree leaf.
+      Larger leaves visit fewer nodes and test more of them per node.
 
     The remaining arguments are the ones of `render`.
 
@@ -82,8 +91,8 @@ def render_bvh(
     Tuple `(image, depth)` with shapes `(H, W, 3)` and `(H, W)`.
     """
     compiled = paz.graphics.scene.compile(scene, lights, mask, shadow_mask)
-    trace_faces = lock_tree_faces(compiled.triangles, max_leaf_size)
-    ray_args = compiled, shadows, num_bounces, trace_faces, chunk_size
+    tracers = build_tree_tracers(compiled, max_leaf_size)
+    ray_args = compiled, shadows, num_bounces, tracers, chunk_size
     return render_compiled(shape, intrinsics, pose, tiles, ray_args)
 
 
@@ -95,6 +104,33 @@ def render_compiled(shape, intrinsics, pose, tiles, ray_args):
     image = tiling.assemble(shape, tiles, images)
     depth = tiling.assemble(shape, tiles, depths)[..., 0]
     return image, depth
+
+
+def build_tracers(compiled, face_chunk_size):
+    faces = lock_chunked_faces(compiled.triangles, face_chunk_size)
+    return Tracers(*lock_shapes(compiled), faces)
+
+
+def build_tree_tracers(compiled, max_leaf_size):
+    faces = lock_tree_faces(compiled.triangles, max_leaf_size)
+    if len(compiled.shapes) < MIN_TREE_SHAPES:
+        shape_tracers = lock_shapes(compiled)
+    else:
+        shape_tracers = lock_tree_shapes(compiled, max_leaf_size)
+    return Tracers(*shape_tracers, faces)
+
+
+def lock_shapes(compiled):
+    shapes = partial(intersect.intersect_shape_rows, compiled)
+    shape_blockers = partial(shadow.compute_shape_blockers, compiled)
+    return shapes, shape_blockers
+
+
+def lock_tree_shapes(compiled, max_leaf_size):
+    tree = intersect.build_shape_tree(compiled.shapes, max_leaf_size)
+    shapes = partial(intersect.intersect_shape_tree, compiled)
+    shape_blockers = partial(shadow.compute_shape_tree_blockers, compiled)
+    return paz.lock(shapes, tree), paz.lock(shape_blockers, tree)
 
 
 def lock_chunked_faces(triangles, face_chunk_size):

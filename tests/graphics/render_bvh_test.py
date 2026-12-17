@@ -69,6 +69,11 @@ def assert_same_render(actual, expected):
     assert jp.allclose(actual[1], expected[1], atol=1e-4)
 
 
+@pytest.fixture(autouse=True)
+def use_tree_for_any_shape_count(monkeypatch):
+    monkeypatch.setattr(paz.graphics.renderer, "MIN_TREE_SHAPES", 1)
+
+
 @pytest.fixture
 def vertices():
     return build_sphere(0.8, 3)[0]
@@ -160,3 +165,146 @@ def test_render_bvh_jit_does_not_recompile(vertices):
     assert_same_render(render_jit(vertices), expected)
     render_jit(1.1 * vertices)
     assert render_jit._cache_size() == 1
+
+
+def build_checkered_image():
+    cells = jp.indices((4, 4)).sum(axis=0) % 2
+    values = jp.kron(cells, jp.ones((4, 4)))
+    return jp.stack([values, 0.5 * values, 1.0 - values], axis=-1)
+
+
+def build_shape_scene(offset, sphere_material=Material()):
+    pattern = paz.graphics.SphericalPattern(build_checkered_image())
+    stripes = paz.graphics.CylindricalPattern(build_checkered_image())
+    black = Material(jp.zeros(3), 0.3, 0.6, 0.2, 50.0)
+    sphere_pose = SE3.translation(jp.array([0.0, 0.3, 0.0]) + offset)
+    cube_pose = SE3.translation(jp.array([-1.6, 0.0, 0.6]))
+    cube_pose = cube_pose @ SE3.rotation_y(0.5) @ SE3.scaling(jp.full(3, 0.6))
+    cylinder_pose = SE3.translation(jp.array([1.5, -0.5, 0.4]))
+    cylinder_pose = cylinder_pose @ SE3.scaling(jp.full(3, 0.5))
+    cone_pose = SE3.translation(jp.array([0.8, -1.0, -1.2]))
+    cone_pose = cone_pose @ SE3.scaling(jp.full(3, 0.4))
+    sphere = paz.graphics.Sphere(sphere_pose, sphere_material)
+    ball_pose = SE3.translation(jp.array([-0.6, -0.6, -1.3]))
+    ball_pose = ball_pose @ SE3.scaling(jp.full(3, 0.4))
+    ball = paz.graphics.Sphere(ball_pose, black, pattern)
+    cube = paz.graphics.Cube(cube_pose)
+    cylinder = paz.graphics.Cylinder(cylinder_pose, black, stripes)
+    cone = paz.graphics.Cone(cone_pose)
+    plane = paz.graphics.Plane(SE3.translation(jp.array([0.0, -1.0, 0.0])))
+    return Scene([sphere, ball, cube, cylinder, cone, plane])
+
+
+def build_many_shapes(num_shapes):
+    keys = jax.random.split(jax.random.PRNGKey(0), 3)
+    positions = jax.random.uniform(keys[0], (num_shapes, 3), minval=-1.0)
+    scales = jax.random.uniform(keys[1], (num_shapes,), minval=0.1, maxval=0.3)
+    colors = jax.random.uniform(keys[2], (num_shapes, 3))
+    builders = [paz.graphics.Sphere, paz.graphics.Cube, paz.graphics.Cylinder]
+    shapes = [paz.graphics.Plane(SE3.translation(jp.array([0.0, -1.5, 0.0])))]
+    for arg in range(num_shapes):
+        pose = SE3.translation(2.0 * positions[arg])
+        pose = pose @ SE3.scaling(jp.full(3, scales[arg]))
+        shapes.append(builders[arg % 3](pose, Material(colors[arg])))
+    return Scene(shapes)
+
+
+@pytest.mark.parametrize("max_leaf_size", [1, 2, 8])
+def test_render_bvh_matches_render_for_shapes(max_leaf_size):
+    args = *build_camera(), build_shape_scene(jp.zeros(3)), None
+    args += build_lights(), (1, 1), 1024
+    expected = paz.graphics.render(*args)
+    actual = paz.graphics.render_bvh(*args, max_leaf_size=max_leaf_size)
+    assert_same_render(actual, expected)
+
+
+def test_render_bvh_matches_render_for_shape_shadows():
+    scene = build_shape_scene(jp.zeros(3))
+    actual, expected = render_both(scene, shadows=True)
+    assert_same_render(actual, expected)
+    unshadowed = render_both(scene)[1]
+    assert jp.any(jp.abs(expected[0] - unshadowed[0]) > 1e-2)
+
+
+def test_render_bvh_matches_render_for_shape_masks():
+    scene = build_shape_scene(jp.zeros(3))
+    mask = jp.array([True, False, True, True, False, True])
+    shadow_mask = jp.array([False, True, True, False, True, True])
+    kwargs = {"shadows": True, "shadow_mask": shadow_mask}
+    assert_same_render(*render_both(scene, mask, **kwargs))
+
+
+def test_render_bvh_matches_render_for_shape_bounces():
+    glass = Material(jp.ones(3), 0.1, 0.2, 0.9, 200.0, 0.3, 0.6, 1.5)
+    scene = build_shape_scene(jp.zeros(3), glass)
+    kwargs = {"shadows": True, "num_bounces": 3}
+    assert_same_render(*render_both(scene, **kwargs))
+
+
+def test_render_bvh_matches_render_for_many_shapes():
+    # The per ray intersection rounds differently from the batched one,
+    # which shows at grazing hits, so the tolerance is wider here.
+    scene = build_many_shapes(60)
+    kwargs = {"shadows": True, "num_bounces": 2}
+    actual, expected = render_both(scene, **kwargs)
+    assert jp.any(expected[1] > 0.0)
+    assert jp.allclose(actual[0], expected[0], atol=1e-3)
+    assert jp.allclose(actual[1], expected[1], atol=1e-3)
+
+
+def compute_shape_loss(offset, render):
+    scene = build_shape_scene(offset)
+    args = *build_camera(), scene, None, build_lights(), (1, 1), 1024
+    image, depth = render(*args, shadows=True)
+    return jp.sum(image) + jp.sum(depth)
+
+
+def test_render_bvh_shape_gradient_matches_render():
+    offset = jp.array([0.1, 0.0, -0.1])
+    compute_gradient = jax.grad(compute_shape_loss)
+    expected = compute_gradient(offset, paz.graphics.render)
+    actual = compute_gradient(offset, paz.graphics.render_bvh)
+    assert jp.all(jp.isfinite(actual))
+    assert jp.any(expected != 0.0)
+    assert jp.allclose(actual, expected, rtol=1e-3, atol=1e-3)
+
+
+def test_render_bvh_keeps_a_plane_translated_far_along_itself():
+    far = SE3.translation(jp.array([1500.0, -1.0, 0.0]))
+    scene = Scene([paz.graphics.Plane(far), paz.graphics.Sphere()])
+    assert_same_render(*render_both(scene, shadows=True))
+
+
+def test_render_bvh_matches_render_with_only_planes():
+    wall = SE3.translation(jp.array([0.0, 0.0, 4.0])) @ SE3.rotation_x(1.2)
+    floor = SE3.translation(jp.array([0.0, -1.0, 0.0]))
+    scene = Scene([paz.graphics.Plane(wall), paz.graphics.Plane(floor)])
+    assert_same_render(*render_both(scene, shadows=True))
+
+
+def test_render_bvh_uses_brute_force_shapes_below_threshold(monkeypatch):
+    monkeypatch.setattr(paz.graphics.renderer, "MIN_TREE_SHAPES", 16)
+    scene = build_shape_scene(jp.zeros(3))
+    lights = build_lights()
+    compiled = paz.graphics.scene.compile(scene, lights, None)
+    tracers = paz.graphics.renderer.build_tree_tracers(compiled, 1)
+    intersect = paz.graphics.renderer.intersect
+    assert tracers.shapes.func is intersect.intersect_shape_rows
+    assert_same_render(*render_both(scene, shadows=True))
+
+
+def test_render_without_lights_returns_black_mesh(vertices):
+    args = *build_camera(), build_scene(vertices), None, [], (1, 1), 1024
+    for render in [paz.graphics.render, paz.graphics.render_bvh]:
+        image, depth = render(*args)
+        assert jp.any(depth > 0.0)
+        assert jp.all(jp.isfinite(image))
+
+
+def test_render_bvh_matches_render_with_scalar_material_color():
+    grey = Material(color=0.5)
+    cube = paz.graphics.Cube(SE3.translation(jp.array([1.5, 0.0, 0.0])), grey)
+    scene = Scene([paz.graphics.Sphere(jp.eye(4), grey), cube])
+    actual, expected = render_both(scene)
+    assert_same_render(actual, expected)
+    assert jp.any(jp.abs(expected[0] - 1.0) > 1e-2)

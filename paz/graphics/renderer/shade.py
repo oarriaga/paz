@@ -1,101 +1,98 @@
+from collections import namedtuple
+
 import jax
 import jax.numpy as jp
 
 import paz
 
-from paz.graphics.composite import take_closest
 from paz.graphics.renderer import shadow
-from paz.graphics.renderer.intersect import (
-    iterate_shape_groups,
-    slice_surfaces,
-)
+from paz.graphics.renderer.intersect import iterate_shape_groups
+
+SURFACE_NAMES = ["albedo", "material", "points", "normals", "eyes"]
+SurfaceHit = namedtuple("SurfaceHit", SURFACE_NAMES)
 
 
-def compute_hit_colors(
-    compiled, closest, surfaces, shadows, triangle_hit, trace_faces
-):
+def compute_hit_colors(compiled, closest, shadows, triangle_hit, tracers):
     if len(compiled.shapes) == 0:
-        triangle_args = compiled, triangle_hit, shadows, trace_faces
+        triangle_args = compiled, triangle_hit, shadows, tracers
         colors = compute_triangle_colors(*triangle_args)
     elif triangle_hit is None:
-        shape_args = compiled, closest, surfaces, shadows, trace_faces
-        colors = compute_shape_colors(*shape_args)
+        colors = compute_shape_colors(compiled, closest, shadows, tracers)
     else:
-        args = compiled, closest, surfaces, shadows, triangle_hit
-        colors = blend_hit_colors(*args, trace_faces)
+        args = compiled, closest, shadows, triangle_hit, tracers
+        colors = blend_hit_colors(*args)
     return colors
 
 
-def blend_hit_colors(
-    compiled, closest, surfaces, shadows, triangle_hit, trace_faces
-):
+def blend_hit_colors(compiled, closest, shadows, triangle_hit, tracers):
     # TODO a mixed scene shades both paths for every ray and throws one
-    # away. Joining them before selection needs color_with_shadows to
-    # return rows instead of selecting inside its per-light scan.
-    shape_args = compiled, closest, surfaces, shadows, trace_faces
-    shape_colors = compute_shape_colors(*shape_args)
-    triangle_args = compiled, triangle_hit, shadows, trace_faces
+    # away. Joining the two surface hits first needs one material type
+    # for shapes and meshes.
+    shape_colors = compute_shape_colors(compiled, closest, shadows, tracers)
+    triangle_args = compiled, triangle_hit, shadows, tracers
     triangle_colors = compute_triangle_colors(*triangle_args)
     is_triangle = closest.primitive_index == len(compiled.shapes)
     is_triangle = jp.expand_dims(is_triangle, -1)
     return jp.where(is_triangle, triangle_colors, shape_colors)
 
 
-def compute_shape_colors(compiled, closest, surfaces, shadows, trace_faces):
-    num_shapes = len(compiled.shapes)
-    indices = jp.minimum(closest.primitive_index, num_shapes - 1)
-    surfaces = slice_surfaces(surfaces, 0, num_shapes)
+def compute_shape_colors(compiled, closest, shadows, tracers):
+    shapes = compiled.shapes
+    indices = jp.minimum(closest.primitive_index, len(shapes) - 1)
+    surface = build_shape_surface(shapes, closest, indices)
+    shader = select_shader(shapes[0].material)
     if shadows:
-        args = compiled, closest, surfaces, indices, trace_faces
-        colors = color_with_shadows(*args)
+        receiver = shadow.build_shape_receiver(closest, indices)
+        shadow_args = compiled, receiver, tracers
+        colors = color_with_shadows(shader, surface, *shadow_args)
     else:
-        colors = color_without_shadow(compiled, surfaces, indices)
+        colors = color_without_shadows(shader, surface, compiled.lights)
     return colors
 
 
-def compute_triangle_colors(compiled, triangle_hit, shadows, trace_faces):
+def compute_triangle_colors(compiled, triangle_hit, shadows, tracers):
+    surface = build_triangle_surface(compiled.triangles, triangle_hit)
+    shader = select_shader(compiled.triangles.materials)
     if shadows:
-        args = compiled, triangle_hit, trace_faces
-        colors = color_triangles_with_shadows(*args)
+        receiver = shadow.build_triangle_receiver(triangle_hit)
+        shadow_args = compiled, receiver, tracers
+        colors = color_with_shadows(shader, surface, *shadow_args)
     else:
-        colors = color_triangles(compiled, triangle_hit)
+        colors = color_without_shadows(shader, surface, compiled.lights)
     return colors
 
 
-def color_triangles(compiled, triangle_hit):
-    shader, material = select_triangle_shader(compiled, triangle_hit)
-    colors = jp.zeros_like(triangle_hit.albedo)
-    for light in compiled.lights:
-        args = build_triangle_shader_args(triangle_hit, material, light)
-        colors = colors + shader.compute_colors(*args)
-    return colors
+def build_shape_surface(shapes, closest, indices):
+    albedo = compute_hit_albedo(shapes, indices, closest.point)
+    materials = [shape.material for shape in shapes]
+    materials = paz.graphics.shapes.merge(*materials)
+    material = gather_material(materials, indices)
+    surface_args = closest.point, closest.normal, closest.eye
+    return SurfaceHit(albedo, material, *surface_args)
 
 
-def color_triangles_with_shadows(compiled, triangle_hit, trace_faces):
-    shader, material = select_triangle_shader(compiled, triangle_hit)
-    receiver = shadow.build_triangle_receiver(triangle_hit)
-    colors = jp.zeros_like(triangle_hit.albedo)
-    for light in compiled.lights:
-        occlusion_args = compiled, receiver, light, trace_faces
-        is_shadow = shadow.compute_occlusion(*occlusion_args)
-        args = build_triangle_shader_args(triangle_hit, material, light)
-        colors = colors + shader.compute_colors_with_shadow(*args, is_shadow)
-    return colors
+def build_triangle_surface(triangles, triangle_hit):
+    material = gather_material(triangles.materials, triangle_hit.primitive)
+    surface_args = triangle_hit.points, triangle_hit.normals
+    surface_args += (triangle_hit.eyes,)
+    return SurfaceHit(triangle_hit.albedo, material, *surface_args)
 
 
-def select_triangle_shader(compiled, triangle_hit):
-    materials = compiled.triangles.materials
-    material = gather_triangle_material(materials, triangle_hit.primitive)
-    return select_shader(materials), material
+def compute_hit_albedo(shapes, indices, points):
+    colors = jp.zeros_like(points)
+    compute_colors = paz.graphics.albedo.compute_hit_pattern_colors
+    for group, start_arg, final_arg in iterate_shape_groups(shapes):
+        group_indices = jp.clip(indices - start_arg, 0, len(group.type) - 1)
+        group_colors = compute_colors(group, group_indices, points)
+        is_member = (indices >= start_arg) & (indices < final_arg)
+        is_member = jp.expand_dims(is_member, -1)
+        colors = jp.where(is_member, group_colors, colors)
+    material_colors = [jp.full(3, shape.material.color) for shape in shapes]
+    return colors + jp.stack(material_colors)[indices]
 
 
-def build_triangle_shader_args(triangle_hit, material, light):
-    args = triangle_hit.albedo, material, triangle_hit.points
-    return args + (triangle_hit.normals, triangle_hit.eyes, light)
-
-
-def gather_triangle_material(materials, primitive):
-    material = jax.tree.map(lambda field: field[primitive], materials)
+def gather_material(materials, indices):
+    material = jax.tree.map(lambda field: field[indices], materials)
     return jax.tree.map(expand_scalar_field, material)
 
 
@@ -113,59 +110,31 @@ def select_shader(material):
     return shader
 
 
-def color_without_shadow(compiled, surfaces, indices):
-    colors = []
-    lights = paz.graphics.shapes.merge(*compiled.lights)
-    for group, start_arg, final_arg in iterate_shape_groups(compiled.shapes):
-        group_surfaces = slice_surfaces(surfaces, start_arg, final_arg)
-        albedo = compute_group_albedo(group, group_surfaces.points)
-        shader = select_shader(group.material)
-        axes = 0, 0, 0, 0, 0, None
-        color_per_light = jax.vmap(shader.compute_colors, axes)
-        color = jax.vmap(color_per_light, (None, None, None, None, None, 0))
-        args = albedo, group.material, *group_surfaces, lights
-        colors.append(jp.sum(color(*args), axis=0))
-    return take_closest(jp.concatenate(colors, axis=0), indices)
+def color_without_shadows(shader, surface, lights):
+    step = paz.lock(add_light_colors, shader, surface)
+    return sum_light_colors(step, surface, lights)
 
 
-def compute_group_albedo(group, points):
-    compute_albedo = paz.graphics.albedo.compute_shape_albedo
-    return jax.vmap(compute_albedo)(group, group.material, points)
+def sum_light_colors(step, surface, lights):
+    colors = jp.zeros_like(surface.albedo)
+    if len(lights) > 0:
+        lights = paz.graphics.shapes.merge(*lights)
+        colors = jax.lax.scan(step, colors, lights)[0]
+    return colors
 
 
-def color_with_shadows(compiled, closest, surfaces, indices, trace_faces):
-    colors = jp.zeros((len(surfaces.points[0]), 3))
-    lights = paz.graphics.shapes.merge(*compiled.lights)
-    step_args = compiled, closest, surfaces, indices, trace_faces
-    body = paz.lock(scan_light_step, *step_args)
-    return jax.lax.scan(body, colors, lights)[0]
+def add_light_colors(colors, light, shader, surface):
+    return colors + shader.compute_colors(*surface, light), None
 
 
-def scan_light_step(
-    colors, light, compiled, closest, surfaces, indices, trace_faces
-):
-    args = compiled, closest, surfaces, indices, light, trace_faces
-    return colors + compute_light_colors(*args), None
+def color_with_shadows(shader, surface, compiled, receiver, tracers):
+    step_args = shader, surface, compiled, receiver, tracers
+    step = paz.lock(add_shadowed_light_colors, *step_args)
+    return sum_light_colors(step, surface, compiled.lights)
 
 
-def compute_light_colors(
-    compiled, closest, surfaces, indices, light, trace_faces
-):
-    receiver = shadow.build_shape_receiver(closest, indices)
-    occlusion_args = compiled, receiver, light, trace_faces
-    is_shadow = shadow.compute_occlusion(*occlusion_args)
-    color_args = compiled.shapes, light, surfaces, is_shadow
-    return take_closest(compute_shadowed_colors(*color_args), indices)
-
-
-def compute_shadowed_colors(shapes, light, surfaces, is_shadow):
-    colors = []
-    for group, start_arg, final_arg in iterate_shape_groups(shapes):
-        group_surfaces = slice_surfaces(surfaces, start_arg, final_arg)
-        albedo = compute_group_albedo(group, group_surfaces.points)
-        shader = select_shader(group.material)
-        axes = 0, 0, 0, 0, 0, None, None
-        color = jax.vmap(shader.compute_colors_with_shadow, axes)
-        args = albedo, group.material, *group_surfaces, light, is_shadow
-        colors.append(color(*args))
-    return jp.concatenate(colors, axis=0)
+def add_shadowed_light_colors(colors, light, shader, surface, *shadow_args):
+    compiled, receiver, tracers = shadow_args
+    is_shadow = shadow.compute_occlusion(compiled, receiver, light, tracers)
+    compute_colors = shader.compute_colors_with_shadow
+    return colors + compute_colors(*surface, light, is_shadow), None
