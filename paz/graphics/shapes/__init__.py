@@ -130,6 +130,58 @@ def intersect_all(shape, ray_origins, ray_directions):
     return hit_mask, depths, world_points, world_normals, eyes
 
 
+def compute_bounds(transforms):
+    """Computes world boxes that bound shapes with the given transforms.
+
+    Every shape but the plane lies inside the canonical cube, so the box
+    of the transformed cube bounds it.
+
+    # Arguments
+    - `transforms`: Array of shape `(num_shapes, 4, 4)`.
+
+    # Returns
+    Tuple `(lower, upper)` with shape `(num_shapes, 3)` each.
+    """
+    centers = transforms[:, :3, 3]
+    extents = jp.sum(jp.abs(transforms[:, :3, :3]), axis=2)
+    return centers - extents, centers + extents
+
+
+def find_closest(transforms, types, rays, tree):
+    """Finds the closest shape hit by each ray using a tree.
+
+    # Arguments
+    - `transforms`: Array of shape `(num_shapes, 4, 4)`.
+    - `types`: Int array of shape `(num_shapes,)`. Planes are unbounded
+      and must not be included.
+    - `rays`: Tuple `(origins, directions)` of shape `(num_rays, 3)` each.
+    - `tree`: `paz.graphics.bvh.Tree` built from `compute_bounds`.
+
+    # Returns
+    Tuple `(hit_mask, depth, shape_index)` with shape `(num_rays,)` each.
+    The depth is differentiable; the selection of the shape is not.
+    """
+    world_to_shapes = jp.linalg.inv(transforms)
+    shape_data = world_to_shapes, types
+    leaf_data = paz.graphics.bvh.gather_leaves(tree, shape_data)
+    search_args = tree, compute_leaf_depths, leaf_data, *rays
+    hit_mask, index, _ = paz.graphics.bvh.find_closest(*search_args)
+    closest = world_to_shapes[index], types[index]
+    depth = jax.vmap(compute_depth)(*closest, *rays)
+    return hit_mask, jp.where(hit_mask, depth, paz.graphics.FARAWAY), index
+
+
+def compute_leaf_depths(leaf_data, origin, direction):
+    return jax.vmap(paz.lock(compute_depth, origin, direction))(*leaf_data)
+
+
+def compute_depth(world_to_shape, type, origin, direction):
+    rays = jp.expand_dims(origin, 0), jp.expand_dims(direction, 0)
+    rays_shape = transform_rays(world_to_shape, *rays)
+    _, _, depth = jax.lax.switch(type, intersection_cases, *rays_shape)
+    return depth[0, 0]
+
+
 def compute_eyes(ray_directions):
     eyes = -ray_directions
     return eyes

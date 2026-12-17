@@ -1,4 +1,7 @@
+from collections import namedtuple
+
 import pytest
+import jax
 import jax.numpy as jp
 import paz
 from paz.graphics.types import Material, Shape, Pattern
@@ -120,3 +123,77 @@ def test_group_by_pattern_size_with_complex_mixed_list(
     assert group_256[1] is shape_256_B
     assert result[(512, 512)][0] is shape_512
     assert result[(1, 1)][0] is shape_default
+
+
+def build_random_shapes(num_shapes, seed=0):
+    keys = jax.random.split(jax.random.PRNGKey(seed), 4)
+    positions = jax.random.uniform(keys[0], (num_shapes, 3), minval=-1.0)
+    positions = 4.0 * positions
+    scales = jax.random.uniform(keys[1], (num_shapes, 3), minval=0.2)
+    angles = jax.random.uniform(keys[2], (num_shapes,), maxval=jp.pi)
+    types = jax.random.randint(keys[3], (num_shapes,), 0, 4)
+    shapes = []
+    for position, scale, angle in zip(positions, scales, angles):
+        transform = paz.SE3.translation(position) @ paz.SE3.rotation_x(angle)
+        shapes.append(transform @ paz.SE3.scaling(scale))
+    return jp.stack(shapes), types
+
+
+def build_shape_rays(num_rays, seed=1):
+    key_A, key_B = jax.random.split(jax.random.PRNGKey(seed))
+    origins = 20.0 * jax.random.uniform(key_A, (num_rays, 3), minval=-1.0)
+    targets = 4.0 * jax.random.uniform(key_B, (num_rays, 3), minval=-1.0)
+    return origins, paz.algebra.normalize(targets - origins)
+
+
+def intersect_brute_force(transforms, types, rays):
+    Subset = namedtuple("Subset", ["transform", "type"])
+    intersect = paz.lock(paz.graphics.shapes.intersect, *rays)
+    result = jax.vmap(intersect)(Subset(transforms, types))
+    hit_masks, depths, points = result[0], result[1][..., 0], result[2]
+    index = jp.argmin(depths, axis=0)
+    take = lambda values: jp.take_along_axis(values, index[None], 0)[0]
+    return take(hit_masks), take(depths), index, points
+
+
+@pytest.mark.parametrize("max_leaf_size", [1, 4])
+@pytest.mark.parametrize("num_shapes", [1, 3, 300])
+def test_find_closest_matches_brute_force(num_shapes, max_leaf_size):
+    transforms, types = build_random_shapes(num_shapes)
+    rays = build_shape_rays(2000)
+    bounds = paz.graphics.shapes.compute_bounds(transforms)
+    tree = paz.graphics.bvh.build(*bounds, max_leaf_size)
+    args = transforms, types, rays, tree
+    hit_mask, depth, index = paz.graphics.shapes.find_closest(*args)
+    expected = intersect_brute_force(transforms, types, rays)
+    assert jp.any(expected[0])
+    assert jp.array_equal(hit_mask, expected[0])
+    assert jp.array_equal(index[hit_mask], expected[2][hit_mask])
+    assert jp.allclose(depth, expected[1], rtol=1e-4, atol=1e-4)
+
+
+def test_compute_bounds_contain_hit_points():
+    transforms, types = build_random_shapes(40)
+    rays = build_shape_rays(3000)
+    lower, upper = paz.graphics.shapes.compute_bounds(transforms)
+    hit_mask, _, index, points = intersect_brute_force(transforms, types, rays)
+    points = jp.take_along_axis(points, index[None, :, None], 0)[0]
+    is_above = points >= lower[index] - 1e-3
+    is_below = points <= upper[index] + 1e-3
+    assert jp.all(jp.all(is_above & is_below, axis=1)[hit_mask])
+
+
+def test_find_closest_depth_is_differentiable():
+    transforms, types = build_random_shapes(30)
+    rays = build_shape_rays(500)
+
+    def sum_depth(transforms):
+        bounds = paz.graphics.shapes.compute_bounds(transforms)
+        tree = paz.graphics.bvh.build(*bounds, 2)
+        args = transforms, types, rays, tree
+        hit_mask, depth, _ = paz.graphics.shapes.find_closest(*args)
+        return jp.sum(jp.where(hit_mask, depth, 0.0))
+
+    gradient = jax.grad(sum_depth)(transforms)
+    assert jp.all(jp.isfinite(gradient))
+    assert jp.any(gradient != 0.0)

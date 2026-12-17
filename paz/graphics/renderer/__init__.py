@@ -1,3 +1,5 @@
+from functools import partial
+
 import jax
 import jax.numpy as jp
 
@@ -55,7 +57,37 @@ def render(
     ```
     """
     compiled = paz.graphics.scene.compile(scene, lights, mask, shadow_mask)
-    ray_args = compiled, shadows, num_bounces, face_chunk_size, chunk_size
+    trace_faces = lock_chunked_faces(compiled.triangles, face_chunk_size)
+    ray_args = compiled, shadows, num_bounces, trace_faces, chunk_size
+    return render_compiled(shape, intrinsics, pose, tiles, ray_args)
+
+
+def render_bvh(
+    shape, intrinsics, pose, scene, mask, lights, tiles, chunk_size,
+    shadows=False, shadow_mask=None, num_bounces=1, max_leaf_size=1,
+):
+    """Render like `render`, finding mesh faces with a bounding volume tree.
+
+    The tree is rebuilt from the mesh vertices on every call, and it only
+    selects the face each ray hits, so images and gradients match `render`.
+    It is faster than `render` for scenes with many faces.
+
+    # Arguments
+    - `max_leaf_size`: Int. Number of faces per tree leaf. Larger leaves
+      visit fewer nodes and test more faces per node.
+
+    The remaining arguments are the ones of `render`.
+
+    # Returns
+    Tuple `(image, depth)` with shapes `(H, W, 3)` and `(H, W)`.
+    """
+    compiled = paz.graphics.scene.compile(scene, lights, mask, shadow_mask)
+    trace_faces = lock_tree_faces(compiled.triangles, max_leaf_size)
+    ray_args = compiled, shadows, num_bounces, trace_faces, chunk_size
+    return render_compiled(shape, intrinsics, pose, tiles, ray_args)
+
+
+def render_compiled(shape, intrinsics, pose, tiles, ray_args):
     render_rays = paz.lock(rays.render_chunks, *ray_args)
     step_args = shape, intrinsics, pose, tiles, render_rays
     tile_step = paz.lock(tiling.render_step, *step_args)
@@ -63,6 +95,29 @@ def render(
     image = tiling.assemble(shape, tiles, images)
     depth = tiling.assemble(shape, tiles, depths)[..., 0]
     return image, depth
+
+
+def lock_chunked_faces(triangles, face_chunk_size):
+    if triangles is None:
+        trace_faces = None
+    else:
+        mesh_args = triangles.vertices, triangles.faces
+        intersect = partial(paz.graphics.mesh.intersect_masked, *mesh_args)
+        trace_faces = paz.lock(intersect, face_chunk_size)
+    return trace_faces
+
+
+def lock_tree_faces(triangles, max_leaf_size):
+    if triangles is None:
+        trace_faces = None
+    else:
+        mesh_args = triangles.vertices, triangles.faces
+        bounds = paz.graphics.mesh.compute_bounds(*mesh_args)
+        tree = paz.graphics.bvh.build(*bounds, max_leaf_size)
+        corners = paz.graphics.mesh.gather_leaf_corners(*mesh_args, tree)
+        intersect = partial(paz.graphics.mesh.intersect_tree, *mesh_args)
+        trace_faces = paz.lock(intersect, tree, corners)
+    return trace_faces
 
 
 def render_masks(

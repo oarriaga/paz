@@ -7,6 +7,9 @@ from .intersect import (
     intersect_canonical_mesh,
     intersect_chunked,
     intersect_masked,
+    intersect_tree,
+    gather_leaf_corners,
+    compute_bounds,
 )
 from .geometry import (
     build_edges,

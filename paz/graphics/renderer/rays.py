@@ -13,16 +13,16 @@ STATE_NAMES += "refractive_index rays"
 RenderState = namedtuple("RenderState", STATE_NAMES.split())
 
 
-def render(rays, compiled, shadows, num_bounces, face_chunk):
+def render(rays, compiled, shadows, num_bounces, trace_faces):
     state = initialize_state(rays)
-    step = paz.lock(bounce, compiled, shadows, face_chunk)
+    step = paz.lock(bounce, compiled, shadows, trace_faces)
     for step_arg in range(num_bounces):
         state = step(state, step_arg)
     return state.hit_mask, state.depth, state.color
 
 
-def bounce(state, step_arg, compiled, shadows, face_chunk):
-    hit_args = compiled, state.rays, face_chunk
+def bounce(state, step_arg, compiled, shadows, trace_faces):
+    hit_args = compiled, state.rays, trace_faces
     triangle_hit = intersect.compute_triangle_hit(*hit_args)
     candidates = intersect.build_candidates(compiled, state.rays, triangle_hit)
     _, _, surfaces, _ = candidates
@@ -31,7 +31,7 @@ def bounce(state, step_arg, compiled, shadows, face_chunk):
     state = add_escaped_background(state, closest)
     state = update_active_mask(state, closest)
     color_args = compiled, closest, surfaces, shadows, triangle_hit
-    colors = shade.compute_hit_colors(*color_args, face_chunk)
+    colors = shade.compute_hit_colors(*color_args, trace_faces)
     return advance(state, compiled, closest, colors, triangle_hit)
 
 
@@ -47,17 +47,16 @@ def advance(state, compiled, closest, hit_colors, triangle_hit):
     return apply_bounce_update(state._replace(color=color), *args)
 
 
-def render_chunks(rays, compiled, shadows, num_bounces, face_chunk, chunk):
+def render_chunks(rays, compiled, shadows, num_bounces, trace_faces, chunk):
     ray_chunks = split_ray_chunks(rays, chunk)
-    step_args = compiled, shadows, num_bounces, face_chunk
+    step_args = compiled, shadows, num_bounces, trace_faces
     chunk_step = paz.lock(render_chunk_step, *step_args)
     hit_mask, depth, color = jax.lax.scan(chunk_step, None, ray_chunks)[1]
     return flatten_chunk_results(hit_mask, depth, color, len(rays[0]))
 
 
-def render_chunk_step(carry, rays, compiled, shadows, num_bounces, face_chunk):
-    args = rays, compiled, shadows, num_bounces, face_chunk
-    return carry, render(*args)
+def render_chunk_step(carry, rays, *render_args):
+    return carry, render(rays, *render_args)
 
 
 def initialize_state(rays):
