@@ -1,11 +1,16 @@
 from collections import namedtuple
 
+import jax
 import jax.numpy as jp
 
 import paz
 
 from paz.graphics.composite import compute_scene_hit_mask
-from paz.graphics.renderer.intersect import intersect_shadow_groups
+from paz.graphics.geometry import transform_rays
+from paz.graphics.renderer.intersect import (
+    SHAPE_FIELDS,
+    intersect_shadow_groups,
+)
 
 SHADOW_ORIGIN_EPSILON = 1e-5
 SHADOW_SELF_HIT_EPSILON = 1e-5
@@ -31,15 +36,15 @@ def build_triangle_receiver(triangle_hit):
     return Receiver(*args, triangle_hit.face_index)
 
 
-def compute_occlusion(compiled, receiver, light, trace_faces):
+def compute_occlusion(compiled, receiver, light, tracers):
     directions, distance = compute_light_directions(light, receiver.points)
     origins = compute_shadow_ray_origins(receiver.points, receiver.normals)
     rows = []
     if len(compiled.shapes) > 0:
-        shape_args = compiled, receiver, origins, directions
-        rows.append(compute_shape_blockers(*shape_args))
+        rows.append(tracers.shape_blockers(receiver, origins, directions))
     if compiled.triangles is not None:
-        blocker_args = compiled, receiver, (origins, directions), trace_faces
+        blocker_args = compiled, receiver, (origins, directions)
+        blocker_args += (tracers.faces,)
         rows.append(compute_triangle_blockers(*blocker_args))
     masks = jp.concatenate([row[0] for row in rows], axis=0)
     depths = jp.concatenate([row[1] for row in rows], axis=0)
@@ -60,6 +65,40 @@ def compute_shape_blockers(compiled, receiver, origins, directions):
     depth_args = masks, depths, casters, receiver.indices
     depth_args += receiver.normals, directions
     return select_shadow_depths(*depth_args)
+
+
+def compute_shape_tree_blockers(compiled, receiver, origins, directions, tree):
+    fields = paz.graphics.shapes.field_merge(compiled.shapes, SHAPE_FIELDS)
+    world_to_shapes = jp.linalg.inv(fields.transform)
+    casters = jp.arange(len(compiled.shapes))
+    shape_data = world_to_shapes, fields.type
+    shape_data += compute_casting_shapes(compiled), casters
+    leaf_data = paz.graphics.bvh.gather_leaves(tree, shape_data)
+    rays = origins, directions, receiver.indices, receiver.normals
+    search_args = tree, compute_leaf_blocker_depths, leaf_data, rays
+    is_found, index, _ = paz.graphics.bvh.find_closest(*search_args)
+    blockers = jax.tree.map(lambda values: values[index], shape_data)
+    depth = jax.vmap(compute_blocker_depth)(*blockers, *rays)
+    return jp.expand_dims(is_found, 0), jp.expand_dims(depth, 0)
+
+
+def compute_leaf_blocker_depths(leaf_data, *ray):
+    return jax.vmap(paz.lock(compute_blocker_depth, *ray))(*leaf_data)
+
+
+def compute_blocker_depth(world_to_shape, type, is_casting, caster, *ray):
+    origin, direction, receiver, normal = jax.tree.map(expand_ray, ray)
+    rays_shape = transform_rays(world_to_shape, origin, direction)
+    cases = paz.graphics.shapes.intersection_cases
+    hit_mask, depths, _ = jax.lax.switch(type, cases, *rays_shape)
+    hit_mask = jp.logical_and(hit_mask, is_casting)
+    shape_args = hit_mask[None], depths[None], caster[None]
+    depth_args = *shape_args, receiver, normal, direction
+    return select_shadow_depths(*depth_args)[1][0, 0]
+
+
+def expand_ray(values):
+    return jp.expand_dims(values, 0)
 
 
 def compute_triangle_blockers(compiled, receiver, rays, trace_faces):
@@ -92,26 +131,22 @@ def compute_surface_points(point, normal):
 
 
 def resolve_shadow_masks(compiled, hit_masks):
-    transparencies = compute_transparencies(compiled.shapes)
-    masks = jp.where(jp.expand_dims(compiled.mask, 1), hit_masks, False)
-    masks = hide_transparent_shapes(masks, transparencies > 0.0)
+    is_casting = jp.expand_dims(compute_casting_shapes(compiled), 1)
+    return jp.where(is_casting, hit_masks, False)
+
+
+def compute_casting_shapes(compiled):
+    is_transparent = compute_transparencies(compiled.shapes) > 0.0
+    is_opaque = jp.logical_and(compiled.mask, ~is_transparent)
     if compiled.shadow_mask is None:
-        resolved = masks
+        casting = is_opaque
     else:
-        resolved = hide_non_casting_shapes(masks, compiled.shadow_mask)
-    return resolved
+        casting = jp.logical_and(is_opaque, compiled.shadow_mask)
+    return casting
 
 
 def compute_transparencies(shapes):
     return jp.array([shape.material.transparency for shape in shapes])
-
-
-def hide_transparent_shapes(shadow_masks, is_transparent):
-    return jp.where(jp.expand_dims(is_transparent, 1), False, shadow_masks)
-
-
-def hide_non_casting_shapes(shadow_masks, shadow_mask):
-    return jp.where(jp.expand_dims(shadow_mask, 1), shadow_masks, False)
 
 
 def select_shadow_depths(

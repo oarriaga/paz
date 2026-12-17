@@ -15,6 +15,14 @@ def compute_image_colors(u, v, image):
     return image[y, x]
 
 
+def compute_stacked_image_colors(u, v, images, indices):
+    """Samples one of the stacked `images` for each `u, v` of shape `(N,)`."""
+    H, W = images.shape[1:3]
+    x = (u * (W - 1)).round().astype(jp.int32)
+    y = ((1 - v) * (H - 1)).round().astype(jp.int32)
+    return images[indices, y, x]
+
+
 def compute_image_colors_bilinear(u, v, image):
     H, W = image.shape[:2]
     v = 1 - v

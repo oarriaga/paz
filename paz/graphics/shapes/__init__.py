@@ -96,20 +96,20 @@ def split(shape):
 
 def intersect(shape, ray_origins, ray_directions):
     world_to_shape = jp.linalg.inv(shape.transform)
-    # world_to_shape = paz.SE3.invert(shape.transform)
+    args = world_to_shape, shape.type, ray_origins, ray_directions
+    return intersect_inverted(*args)
+
+
+def intersect_inverted(world_to_shape, type, ray_origins, ray_directions):
     rays_shape = transform_rays(world_to_shape, ray_origins, ray_directions)
-    intersections = jax.lax.switch(shape.type, intersection_cases, *rays_shape)
+    intersections = jax.lax.switch(type, intersection_cases, *rays_shape)
     hit_mask, sorted_depths, depth = intersections
-    # transform world points
     world_points = compute_points3D(ray_origins, ray_directions, depth)
-    # world_to_shape = jp.linalg.inv(shape.transform)
-    # world_to_shape = paz.SE3.invert(shape.transform)
     shape_points = transform_points(world_to_shape, world_points)
-    # transform world normals
-    shape_normals = jax.lax.switch(shape.type, normal_cases, shape_points, sorted_depths)
+    normal_args = shape_points, sorted_depths
+    shape_normals = jax.lax.switch(type, normal_cases, *normal_args)
     world_normals = transform_points(world_to_shape.T, shape_normals)
     world_normals = paz.algebra.normalize(world_normals)
-    # postprocess normals
     eyes = compute_eyes(ray_directions)
     world_normals, is_inside = invert_inside_normals(eyes, world_normals)
     return hit_mask, depth, world_points, world_normals, eyes, is_inside
@@ -130,20 +130,24 @@ def intersect_all(shape, ray_origins, ray_directions):
     return hit_mask, depths, world_points, world_normals, eyes
 
 
-def compute_bounds(transforms):
+def compute_bounds(transforms, types):
     """Computes world boxes that bound shapes with the given transforms.
 
     Every shape but the plane lies inside the canonical cube, so the box
-    of the transformed cube bounds it.
+    of the transformed cube bounds it. A plane is unbounded and gets an
+    infinite box.
 
     # Arguments
     - `transforms`: Array of shape `(num_shapes, 4, 4)`.
+    - `types`: Int array of shape `(num_shapes,)`.
 
     # Returns
     Tuple `(lower, upper)` with shape `(num_shapes, 3)` each.
     """
     centers = transforms[:, :3, 3]
     extents = jp.sum(jp.abs(transforms[:, :3, :3]), axis=2)
+    is_plane = jp.expand_dims(types == paz.graphics.PLANE, 1)
+    extents = jp.where(is_plane, jp.inf, extents)
     return centers - extents, centers + extents
 
 
@@ -152,8 +156,7 @@ def find_closest(transforms, types, rays, tree):
 
     # Arguments
     - `transforms`: Array of shape `(num_shapes, 4, 4)`.
-    - `types`: Int array of shape `(num_shapes,)`. Planes are unbounded
-      and must not be included.
+    - `types`: Int array of shape `(num_shapes,)`.
     - `rays`: Tuple `(origins, directions)` of shape `(num_rays, 3)` each.
     - `tree`: `paz.graphics.bvh.Tree` built from `compute_bounds`.
 
@@ -164,7 +167,7 @@ def find_closest(transforms, types, rays, tree):
     world_to_shapes = jp.linalg.inv(transforms)
     shape_data = world_to_shapes, types
     leaf_data = paz.graphics.bvh.gather_leaves(tree, shape_data)
-    search_args = tree, compute_leaf_depths, leaf_data, *rays
+    search_args = tree, compute_leaf_depths, leaf_data, rays
     hit_mask, index, _ = paz.graphics.bvh.find_closest(*search_args)
     closest = world_to_shapes[index], types[index]
     depth = jax.vmap(compute_depth)(*closest, *rays)

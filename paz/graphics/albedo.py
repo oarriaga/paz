@@ -47,6 +47,44 @@ def compute_shape_albedo(shape, material, points):
     return pattern_colors + material_colors
 
 
+def compute_hit_pattern_colors(shapes, indices, points):
+    """Computes the pattern color of the shape hit at each point.
+
+    # Arguments
+    - `shapes`: Merged shapes whose pattern images share one size.
+    - `indices`: Int array of shape `(num_points,)` with the shape of
+      each point.
+    - `points`: Array of shape `(num_points, 3)`.
+
+    # Returns
+    Array of shape `(num_points, 3)`.
+    """
+    world_to_shapes = jp.linalg.inv(shapes.transform)[indices]
+    shape_to_patterns = jp.linalg.inv(shapes.pattern.transform)[indices]
+    types = shapes.pattern.type[indices]
+    map_args = world_to_shapes, shape_to_patterns, types, points
+    u, v = jax.vmap(compute_pattern_coordinates)(*map_args)
+    sample = paz.graphics.patterns.image.compute_stacked_image_colors
+    colors = sample(u, v, shapes.pattern.image, indices)
+    has_pattern = jp.expand_dims(types != paz.graphics.NO_PATTERN, 1)
+    return jp.where(has_pattern, colors, 0.0)
+
+
+def compute_pattern_coordinates(world_to_shape, shape_to_pattern, type, point):
+    point = paz.algebra.transform_points(world_to_shape, point[None])
+    point = paz.algebra.transform_points(shape_to_pattern, point)
+    # A shape without pattern is given no color by the caller, so its
+    # coordinates only need to be valid.
+    cases = [
+        paz.graphics.patterns.planar.planar_map,
+        paz.graphics.patterns.spherical.spherical_map,
+        paz.graphics.patterns.planar.planar_map,
+        paz.graphics.patterns.cylindrical.cylindrical_map,
+    ]
+    u, v = jax.lax.switch(type, cases, point)
+    return u[0, 0], v[0, 0]
+
+
 def compute_pattern_colors(shape, points):
     args = shape.pattern.transform, shape.transform, points
     pattern_points = compute_points_in_pattern(*args)

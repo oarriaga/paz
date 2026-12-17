@@ -24,7 +24,8 @@ def build(lower, upper, max_leaf_size):
 
     # Arguments
     - `lower`: Array of shape `(num_primitives, 3)` with box minima.
-    - `upper`: Array of shape `(num_primitives, 3)` with box maxima.
+    - `upper`: Array of shape `(num_primitives, 3)` with box maxima. An
+      unbounded primitive takes `-inf` and `inf`.
     - `max_leaf_size`: Int. Number of primitives per leaf.
 
     # Returns
@@ -50,12 +51,17 @@ def build(lower, upper, max_leaf_size):
 def pad_boxes(lower, upper):
     # Slab tests round, so boxes grow by a margin that keeps them
     # conservative for hits lying exactly on a box face.
-    extent = jp.max(jp.max(upper, axis=0) - jp.min(lower, axis=0))
-    margin = 1e-5 * extent + 1e-7
+    maximum = jp.max(jp.where(jp.isfinite(upper), upper, -jp.inf), axis=0)
+    minimum = jp.min(jp.where(jp.isfinite(lower), lower, jp.inf), axis=0)
+    extent = jp.max(maximum - minimum)
+    margin = 1e-5 * jp.maximum(extent, 0.0) + 1e-7
     return lower - margin, upper + margin
 
 
 def compute_morton_codes(centers):
+    # An unbounded box has no center and is placed amid the bounded ones.
+    middle = jp.nan_to_num(jp.nanmean(centers, axis=0))
+    centers = jp.where(jp.isnan(centers), middle, centers)
     minimum = jp.min(centers, axis=0)
     extent = jp.maximum(jp.max(jp.max(centers, axis=0) - minimum), 1e-12)
     cells = jp.clip(1024.0 * (centers - minimum) / extent, 0.0, 1023.0)
@@ -171,7 +177,7 @@ def gather_leaves(tree, primitive_data):
     return jax.tree.map(take, primitive_data)
 
 
-def find_closest(tree, compute_depths, leaf_data, origins, directions):
+def find_closest(tree, compute_depths, leaf_data, rays):
     """Finds the closest primitive hit by each ray.
 
     The search only selects a primitive and carries no gradients; callers
@@ -180,22 +186,23 @@ def find_closest(tree, compute_depths, leaf_data, origins, directions):
 
     # Arguments
     - `tree`: `Tree` from `build`.
-    - `compute_depths`: Function taking the data of one leaf, an origin and
-      a direction of shape `(3,)`. It returns the hit depths with shape
+    - `compute_depths`: Function taking the data of one leaf and the
+      entries of one ray. It returns the hit depths with shape
       `(max_leaf_size,)`, using `FARAWAY` for a miss.
     - `leaf_data`: Primitive data from `gather_leaves`.
-    - `origins`: Array of shape `(num_rays, 3)`.
-    - `directions`: Array of shape `(num_rays, 3)`.
+    - `rays`: Tuple of arrays with one row per ray. The first two are
+      the origins and directions of shape `(num_rays, 3)`; any further
+      ones are only passed on to `compute_depths`.
 
     # Returns
     Tuple `(hit_mask, indices, num_steps)` with shape `(num_rays,)` each.
     `num_steps` counts the visited nodes of every ray.
     """
     scene = jax.lax.stop_gradient((tree, leaf_data))
-    rays = jax.lax.stop_gradient((origins, directions))
+    rays = jax.lax.stop_gradient(tuple(rays))
     visit = jax.vmap(paz.lock(visit_node, *scene, compute_depths))
-    state = initialize_search(origins)
-    for num_active, num_remaining in build_search_stages(len(origins)):
+    state = initialize_search(rays[0])
+    for num_active, num_remaining in build_search_stages(len(rays[0])):
         stage_args = state, rays, visit, num_active, num_remaining
         state = search_stage(*stage_args)
     _, depth, index, num_steps = state
@@ -223,7 +230,7 @@ def search_stage(state, rays, visit, num_active, num_remaining):
     take = lambda values: values[order]
     stage_rays = jax.tree.map(take, rays)
     is_running = lambda stage: count_active(stage) > num_remaining
-    step = lambda stage: visit(stage, *stage_rays)
+    step = lambda stage: visit(stage, stage_rays)
     stage = jax.lax.while_loop(is_running, step, jax.tree.map(take, state))
     put = lambda values, updates: values.at[order].set(updates)
     return jax.tree.map(put, state, stage)
@@ -233,8 +240,9 @@ def count_active(state):
     return jp.sum(state[0] != NO_NODE)
 
 
-def visit_node(state, origin, direction, tree, leaf_data, compute_depths):
+def visit_node(state, ray, tree, leaf_data, compute_depths):
     node, depth, index, num_steps = state
+    origin, direction = ray[:2]
     is_active = node != NO_NODE
     box = tree.lower[node], tree.upper[node]
     is_hit = intersects_box(*box, origin, direction, depth)
@@ -242,7 +250,7 @@ def visit_node(state, origin, direction, tree, leaf_data, compute_depths):
     num_internal = len(tree.leaf_primitives) - 1
     leaf = jp.maximum(node - num_internal, 0)
     data = jax.tree.map(lambda values: values[leaf], leaf_data)
-    depths = compute_depths(data, origin, direction)
+    depths = compute_depths(data, *ray)
     is_tested = jp.logical_and(is_hit, node >= num_internal)
     depths = jp.where(is_tested, depths, FARAWAY)
     primitives = tree.leaf_primitives[leaf]

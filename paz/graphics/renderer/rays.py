@@ -13,25 +13,24 @@ STATE_NAMES += "refractive_index rays"
 RenderState = namedtuple("RenderState", STATE_NAMES.split())
 
 
-def render(rays, compiled, shadows, num_bounces, trace_faces):
+def render(rays, compiled, shadows, num_bounces, tracers):
     state = initialize_state(rays)
-    step = paz.lock(bounce, compiled, shadows, trace_faces)
+    step = paz.lock(bounce, compiled, shadows, tracers)
     for step_arg in range(num_bounces):
         state = step(state, step_arg)
     return state.hit_mask, state.depth, state.color
 
 
-def bounce(state, step_arg, compiled, shadows, trace_faces):
-    hit_args = compiled, state.rays, trace_faces
+def bounce(state, step_arg, compiled, shadows, tracers):
+    hit_args = compiled, state.rays, tracers.faces
     triangle_hit = intersect.compute_triangle_hit(*hit_args)
-    candidates = intersect.build_candidates(compiled, state.rays, triangle_hit)
-    _, _, surfaces, _ = candidates
-    closest = intersect.find_closest(*candidates)
+    closest_args = compiled, state.rays, triangle_hit, tracers.shapes
+    closest = intersect.find_closest_hit(*closest_args)
     state = update_first_hit(state, closest, step_arg)
     state = add_escaped_background(state, closest)
     state = update_active_mask(state, closest)
-    color_args = compiled, closest, surfaces, shadows, triangle_hit
-    colors = shade.compute_hit_colors(*color_args, trace_faces)
+    color_args = compiled, closest, shadows, triangle_hit, tracers
+    colors = shade.compute_hit_colors(*color_args)
     return advance(state, compiled, closest, colors, triangle_hit)
 
 
@@ -47,9 +46,9 @@ def advance(state, compiled, closest, hit_colors, triangle_hit):
     return apply_bounce_update(state._replace(color=color), *args)
 
 
-def render_chunks(rays, compiled, shadows, num_bounces, trace_faces, chunk):
+def render_chunks(rays, compiled, shadows, num_bounces, tracers, chunk):
     ray_chunks = split_ray_chunks(rays, chunk)
-    step_args = compiled, shadows, num_bounces, trace_faces
+    step_args = compiled, shadows, num_bounces, tracers
     chunk_step = paz.lock(render_chunk_step, *step_args)
     hit_mask, depth, color = jax.lax.scan(chunk_step, None, ray_chunks)[1]
     return flatten_chunk_results(hit_mask, depth, color, len(rays[0]))

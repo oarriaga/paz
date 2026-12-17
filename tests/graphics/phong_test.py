@@ -1,10 +1,14 @@
 import pytest
+import jax
 import jax.numpy as jp
 
+import paz
+from paz.backend.lie import SE3
 from paz.graphics import albedo, phong
 from paz import algebra
 from paz.graphics.types import PointLight, Material, Pattern, Shape
 from paz.graphics.constants import NO_PATTERN, PLANAR_PATTERN
+from paz.graphics.constants import CYLINDRICAL_PATTERN, SPHERICAL_PATTERN
 
 
 @pytest.fixture
@@ -72,6 +76,31 @@ def test_compute_shape_albedo_adds_pattern_to_material_color():
     expected = jp.array([[0.2, 0.3, 0.1]]) + material.color
     colors = albedo.compute_shape_albedo(shape, material, points)
     assert jp.allclose(colors, expected)
+
+
+def build_pattern_shape(pattern_type, seed):
+    key_A, key_B = jax.random.split(jax.random.PRNGKey(seed))
+    image = jax.random.uniform(key_A, (8, 8, 3))
+    scale = SE3.scaling(jp.array([0.5, 0.7, 0.9]))
+    pattern = Pattern(SE3.rotation_y(0.3) @ scale, pattern_type, image)
+    transform = SE3.translation(jax.random.normal(key_B, (3,)))
+    return Shape(transform @ SE3.rotation_x(0.4), 0, Material(), pattern)
+
+
+def test_compute_hit_pattern_colors_match_shape_pattern_colors():
+    types = [NO_PATTERN, SPHERICAL_PATTERN, PLANAR_PATTERN]
+    types.append(CYLINDRICAL_PATTERN)
+    shapes = []
+    for seed, pattern_type in enumerate(types):
+        shapes.append(build_pattern_shape(pattern_type, seed))
+    points = jax.random.normal(jax.random.PRNGKey(7), (200, 3))
+    indices = jp.arange(200) % len(shapes)
+    merged = paz.graphics.shapes.merge(*shapes)
+    colors = albedo.compute_hit_pattern_colors(merged, indices, points)
+    for arg, shape in enumerate(shapes):
+        expected = albedo.compute_pattern_colors(shape, points)
+        is_shape = indices == arg
+        assert jp.allclose(colors[is_shape], expected[is_shape], atol=1e-6)
 
 
 def test_compute_ambient(simple_albedo, simple_material, simple_light):
