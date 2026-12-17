@@ -291,8 +291,6 @@ def render_shapes(transforms, types, render, camera, chunk_size):
 
 def run_shape_render_sweep(camera, chunk_size, shape_counts, leaf_sizes):
     print("\nmany analytic shapes, render with shadows", flush=True)
-    # The earlier sweeps leave compiled functions holding device memory.
-    jax.clear_caches()
     rows = []
     for num_shapes in shape_counts:
         transforms, types = build_random_shapes(num_shapes)
@@ -336,7 +334,10 @@ if __name__ == "__main__":
     leaves, pairs = args.leaf_sizes, args.max_pairs
     settings = 1, (1, 1), args.chunk_size, leaves, pairs
     subdivisions = range(1, args.max_subdivisions + 1)
-    rows = []
+    # Brute force over a thousand shapes needs half of a 16 GB device,
+    # so this sweep runs before the others leave memory in use.
+    render_args = camera, args.chunk_size, [4, 16, 64, 256, 1024], leaves
+    rows = run_shape_render_sweep(*render_args)
 
     sweep = paz.lock(run_sweep, camera, settings, lock_render)
     cases = [build_sphere_case(arg) for arg in subdivisions]
@@ -389,8 +390,6 @@ if __name__ == "__main__":
 
     shape_counts = [8, 64, 512, 4096, 32768]
     rows += run_shape_sweep(camera, shape_counts, leaves, pairs / 20)
-    render_args = camera, args.chunk_size, [4, 16, 64, 256, 1024], leaves
-    rows += run_shape_render_sweep(*render_args)
 
     with open(args.output, "w") as filedata:
         json.dump(rows, filedata, indent=1)
