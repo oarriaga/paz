@@ -129,9 +129,9 @@ PROMPTS = [POINT, BOX, {**POINT, **BOX}]
 @pytest.mark.parametrize("prompt", PROMPTS)
 def test_decode_shapes(encoding, prompt):
     logits, scores, low_resolution = paz.sam2.image.decode(encoding, **prompt)
-    assert logits.shape == (1, 4, 80, 120)
-    assert scores.shape == (1, 4)
-    assert low_resolution.shape == (1, 4, 256, 256)
+    assert logits.shape == (4, 80, 120)
+    assert scores.shape == (4,)
+    assert low_resolution.shape == (4, 256, 256)
     # Constant masks would make the comparisons in the tests below empty.
     assert (logits > 0).any()
     assert (logits <= 0).any()
@@ -144,8 +144,8 @@ def test_segment_is_first_decoded_mask(encoding, prompt):
     assert mask.shape == (80, 120)
     assert mask.dtype == bool
     assert score.shape == ()
-    assert np.array_equal(mask, logits[0, 0] > 0)
-    assert np.array_equal(score, scores[0, 0])
+    assert np.array_equal(mask, logits[0] > 0)
+    assert np.array_equal(score, scores[0])
 
 
 @pytest.mark.parametrize("prompt", PROMPTS)
@@ -157,13 +157,13 @@ def test_segment_candidates_are_last_decoded_masks(encoding, prompt):
     assert masks.dtype == bool
     assert candidate_scores.shape == (3,)
     for index in range(3):
-        assert np.array_equal(masks[index], logits[0, index + 1] > 0)
-        assert np.array_equal(candidate_scores[index], scores[0, index + 1])
+        assert np.array_equal(masks[index], logits[index + 1] > 0)
+        assert np.array_equal(candidate_scores[index], scores[index + 1])
 
 
 def test_low_resolution_logits_prompt_a_second_segmentation(encoding):
     logits, _, low_resolution = paz.sam2.image.decode(encoding, **POINT)
-    previous = low_resolution[0, 0]
+    previous = low_resolution[0]
     refined, _, _ = paz.sam2.image.decode(encoding, mask=previous, **POINT)
     assert refined.shape == logits.shape
     assert not np.allclose(refined, logits, atol=1e-3)

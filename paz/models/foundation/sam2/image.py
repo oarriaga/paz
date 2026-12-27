@@ -92,7 +92,7 @@ def segment(encoding, points=None, labels=None, box=None, mask=None):
     """
     masks, scores, _ = decode(encoding, points, labels, box, mask)
     # The decoder is trained to put its answer to a clear prompt first.
-    return masks[0, 0] > 0.0, scores[0, 0]
+    return masks[0] > 0.0, scores[0]
 
 
 def decode(encoding, points=None, labels=None, box=None, mask=None):
@@ -103,8 +103,8 @@ def decode(encoding, points=None, labels=None, box=None, mask=None):
     the object.
 
     # Returns
-    Logits of shape `(1, 4, H, W)`, scores of shape `(1, 4)`, and the clipped
-    low-resolution logits of shape `(1, 4, 256, 256)`.
+    Logits of shape `(4, H, W)`, scores of shape `(4,)`, and the clipped
+    low-resolution logits of shape `(4, 256, 256)`.
     """
     model, features = encoding
     coordinates, labels = build_prompt(points, labels, box, features.size)
@@ -113,6 +113,8 @@ def decode(encoding, points=None, labels=None, box=None, mask=None):
     tensors = (features.image_embed, features.high_res_0, features.high_res_1)
     inputs = (*tensors, sparse, dense, features.image_pe)
     masks, scores, _, _ = model.mask_decoder(inputs)
+    # The decoder works on a batch of one image; the results drop that axis.
+    masks, scores = masks[0], scores[0]
     upscaled = upscale_masks(masks, features.size)
     return upscaled, scores, jp.clip(masks, -32.0, 32.0)
 
@@ -145,9 +147,9 @@ def build_dense(model, mask):
 
 
 def upscale_masks(masks, size):
-    channels_last = jp.transpose(masks[0], (1, 2, 0))
+    channels_last = jp.transpose(masks, (1, 2, 0))
     resized = paz.image.resize(channels_last, size, "linear", False)
-    return jp.transpose(resized, (2, 0, 1))[None]
+    return jp.transpose(resized, (2, 0, 1))
 
 
 def segment_candidates(encoding, points=None, labels=None, box=None, mask=None):
@@ -160,4 +162,4 @@ def segment_candidates(encoding, points=None, labels=None, box=None, mask=None):
     """
     masks, scores, _ = decode(encoding, points, labels, box, mask)
     # Masks 1 to 3 are the decoder's candidates for an ambiguous prompt.
-    return masks[0, 1:] > 0.0, scores[0, 1:]
+    return masks[1:] > 0.0, scores[1:]
