@@ -6,6 +6,8 @@ configuration and checkpoint weights. The eight ``*Video`` factories add the
 memory encoder, memory attention, and object pointer projections that
 ``video.track`` needs to follow objects through a video.
 """
+from paz.models.foundation.sam2 import image
+from paz.models.foundation.sam2 import video
 from paz.models.foundation.sam2.pretrained import SAMHieraTiny2
 from paz.models.foundation.sam2.pretrained import SAMHieraSmall2
 from paz.models.foundation.sam2.pretrained import SAMHieraBasePlus2

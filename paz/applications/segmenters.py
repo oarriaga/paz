@@ -10,7 +10,6 @@ import numpy as np
 import jax
 
 import paz
-from paz.models.foundation.sam2 import image as sam2_image
 from paz.backend.draw import overlay_masks
 
 BACKGROUND = (0, 0, 0)
@@ -24,12 +23,12 @@ def SAM(model, multimask, draw):
         draw = overlay_best_mask
 
     def call(image, points=None, labels=None, box=None, mask=None):
-        encoding = sam2_image.encode(model, image)
+        encoding = paz.sam2.image.encode(model, image)
         prompt = points, labels, box, mask
         if multimask:
-            masks, scores = sam2_image.segment_candidates(encoding, *prompt)
+            masks, scores = paz.sam2.image.segment_candidates(encoding, *prompt)
         else:
-            mask, score = sam2_image.segment(encoding, *prompt)
+            mask, score = paz.sam2.image.segment(encoding, *prompt)
             masks, scores = np.expand_dims(mask, 0), np.expand_dims(score, 0)
         return np.array(masks), np.array(scores)
 

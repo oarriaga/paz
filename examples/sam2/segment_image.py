@@ -11,7 +11,6 @@ import jax
 from keras.utils import get_file
 
 import paz
-from paz.models.foundation.sam2 import image as sam2_image
 from prompt_selector import PromptSelector
 
 MAX_NUM_WARMUP_POINTS = 5
@@ -39,8 +38,8 @@ def warmup_decoder(encoding):
     for num_points in range(1, MAX_NUM_WARMUP_POINTS + 1):
         points = [(0, 0)] * num_points
         labels = [1] * num_points
-        sam2_image.segment_candidates(encoding, points, labels)
-    sam2_image.segment_candidates(encoding, box=(0, 0, 1, 1))
+        paz.sam2.image.segment_candidates(encoding, points, labels)
+    paz.sam2.image.segment_candidates(encoding, box=(0, 0, 1, 1))
 
 
 def segment_classes(encoding, image, class_prompts):
@@ -48,7 +47,7 @@ def segment_classes(encoding, image, class_prompts):
     colors = [(0, 0, 0)]
     for class_prompt in class_prompts:
         prompt = class_prompt.points, class_prompt.labels, class_prompt.box
-        masks, scores = sam2_image.segment_candidates(encoding, *prompt)
+        masks, scores = paz.sam2.image.segment_candidates(encoding, *prompt)
         best_mask = np.array(masks[int(np.argmax(scores))])
         class_map[best_mask] = len(colors)
         colors.append(class_prompt.color)
@@ -64,7 +63,7 @@ if __name__ == "__main__":
     enable_compilation_cache()
     image = paz.image.load(args.image) if args.image else fetch_image()
     model = jit_image_encoder(paz.models.SAMHieraSmall21())
-    encoding = sam2_image.encode(model, image)
+    encoding = paz.sam2.image.encode(model, image)
     print("Warming SAM prompt decoder...")
     warmup_decoder(encoding)
     segment_prompts = paz.partial(segment_classes, encoding, image)

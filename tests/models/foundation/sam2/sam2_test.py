@@ -5,10 +5,10 @@ import jax
 import jax.numpy as jp
 import pytest
 
+import paz
 from paz.models.foundation.sam2 import hiera, image_encoder
 from paz.models.foundation.sam2 import prompt_encoder, mask_decoder
 from paz.models.foundation.sam2 import model as sam2_model
-from paz.models.foundation.sam2 import image as sam2_image
 from paz.models.foundation.sam2 import preprocessing
 from paz.models.foundation.sam2.windows import window_partition
 from paz.models.foundation.sam2.windows import window_unpartition
@@ -120,7 +120,7 @@ def encoding(bundle):
     # Random weights and pixels give masks with both signs, so the comparisons
     # with the logits below are not between constant arrays.
     image = np.random.RandomState(0).randint(0, 256, (80, 120, 3), np.uint8)
-    return sam2_image.encode(bundle, image)
+    return paz.sam2.image.encode(bundle, image)
 
 
 POINT = dict(points=[[60.0, 40.0]], labels=[1])
@@ -130,7 +130,7 @@ PROMPTS = [POINT, BOX, {**POINT, **BOX}]
 
 @pytest.mark.parametrize("prompt", PROMPTS)
 def test_decode_shapes(encoding, prompt):
-    logits, scores, low_resolution = sam2_image.decode(encoding, **prompt)
+    logits, scores, low_resolution = paz.sam2.image.decode(encoding, **prompt)
     assert logits.shape == (1, 4, 80, 120)
     assert scores.shape == (1, 4)
     assert low_resolution.shape == (1, 4, 256, 256)
@@ -138,8 +138,8 @@ def test_decode_shapes(encoding, prompt):
 
 @pytest.mark.parametrize("prompt", PROMPTS)
 def test_segment_is_first_decoded_mask(encoding, prompt):
-    logits, scores, _ = sam2_image.decode(encoding, **prompt)
-    mask, score = sam2_image.segment(encoding, **prompt)
+    logits, scores, _ = paz.sam2.image.decode(encoding, **prompt)
+    mask, score = paz.sam2.image.segment(encoding, **prompt)
     assert mask.shape == (80, 120)
     assert mask.dtype == bool
     assert score.shape == ()
@@ -149,8 +149,9 @@ def test_segment_is_first_decoded_mask(encoding, prompt):
 
 @pytest.mark.parametrize("prompt", PROMPTS)
 def test_segment_candidates_are_last_decoded_masks(encoding, prompt):
-    logits, scores, _ = sam2_image.decode(encoding, **prompt)
-    masks, candidate_scores = sam2_image.segment_candidates(encoding, **prompt)
+    logits, scores, _ = paz.sam2.image.decode(encoding, **prompt)
+    outputs = paz.sam2.image.segment_candidates(encoding, **prompt)
+    masks, candidate_scores = outputs
     assert masks.shape == (3, 80, 120)
     assert masks.dtype == bool
     assert candidate_scores.shape == (3,)
@@ -160,17 +161,17 @@ def test_segment_candidates_are_last_decoded_masks(encoding, prompt):
 
 
 def test_low_resolution_logits_prompt_a_second_segmentation(encoding):
-    _, _, low_resolution = sam2_image.decode(encoding, **POINT)
+    _, _, low_resolution = paz.sam2.image.decode(encoding, **POINT)
     previous = low_resolution[0, 0]
-    mask, _ = sam2_image.segment(encoding, mask=previous, **POINT)
+    mask, _ = paz.sam2.image.segment(encoding, mask=previous, **POINT)
     assert mask.shape == (80, 120)
 
 
 def test_encode_and_segment_candidates_jit_cache_is_stable(bundle):
     @jax.jit
     def segment_box(image, box):
-        encoding = sam2_image.encode(bundle, image)
-        return sam2_image.segment_candidates(encoding, box=box)
+        encoding = paz.sam2.image.encode(bundle, image)
+        return paz.sam2.image.segment_candidates(encoding, box=box)
 
     for offset in range(2):
         image = jp.full((80, 120, 3), offset, jp.uint8)
@@ -194,5 +195,5 @@ def test_window_partition_jit_cache_is_stable():
 def test_pretrained_download_and_embed_shape():
     from paz.models import SAMHieraTiny21
     bundle = jit_image_encoder(SAMHieraTiny21())
-    encoding = sam2_image.encode(bundle, np.zeros((64, 96, 3), np.uint8))
+    encoding = paz.sam2.image.encode(bundle, np.zeros((64, 96, 3), np.uint8))
     assert np.array(encoding.features.image_embed).shape == (1, 64, 64, 256)

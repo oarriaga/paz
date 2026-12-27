@@ -19,7 +19,6 @@ import cv2
 from keras.utils import get_file
 
 import paz
-from paz.models.foundation.sam2.video import Prompt
 
 SAM2_REPO = "https://raw.githubusercontent.com/facebookresearch/sam2/main/"
 DEMO_VIDEO = SAM2_REPO + "notebooks/videos/bedroom.mp4"
@@ -68,8 +67,8 @@ if __name__ == "__main__":
     path = arguments.video or fetch_video()
     frames = read_frames(path, arguments.num_frames, arguments.stride)
     print("read", len(frames), "frames of", frames[0].shape)
-    clicked = Prompt(0, 1, points=[arguments.point], labels=[1])
-    prompts = [clicked, Prompt(0, 2, box=arguments.box)]
+    clicked = paz.sam2.video.Prompt(0, 1, points=[arguments.point], labels=[1])
+    prompts = [clicked, paz.sam2.video.Prompt(0, 2, box=arguments.box)]
 
     track = paz.applications.TrackSAMHieraSmall21()
     overlays = []

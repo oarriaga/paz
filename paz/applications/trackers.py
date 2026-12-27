@@ -12,7 +12,6 @@ import numpy as np
 import jax
 
 import paz
-from paz.models.foundation.sam2 import video
 from paz.models.foundation.sam2.model import submodels
 from paz.backend.draw import lincolor, overlay_masks
 
@@ -25,7 +24,7 @@ def SAM(model, draw):
         draw = overlay_objects
 
     def call(images, prompts):
-        for frame, masks in video.track(bundle, images, prompts):
+        for frame, masks in paz.sam2.video.track(bundle, images, prompts):
             yield frame, np.array(masks) > 0
 
     if not callable(draw):

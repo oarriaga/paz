@@ -2,9 +2,12 @@
 
 Encode the image once, then segment as many prompts as needed::
 
-    encoding = encode(model, image)
-    mask, score = segment(encoding, box=[x_min, y_min, x_max, y_max])
-    masks, scores = segment_candidates(encoding, points=[[x, y]], labels=[1])
+    model = paz.models.SAMHieraSmall21()
+    encoding = paz.sam2.image.encode(model, image)
+    box = [x_min, y_min, x_max, y_max]
+    mask, score = paz.sam2.image.segment(encoding, box=box)
+    point = dict(points=[[x, y]], labels=[1])
+    masks, scores = paz.sam2.image.segment_candidates(encoding, **point)
 
 ``encode`` runs the heavy image encoder; every call after it is cheap. A prompt
 says which object is meant: ``points`` with one label each (1 on the object, 0
