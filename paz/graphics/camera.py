@@ -1,4 +1,5 @@
 import jax.numpy as jp
+import numpy as np
 import paz
 
 
@@ -30,12 +31,44 @@ def build_pixel_rays(intrinsics, pixels, world_to_camera):
     """
     x = (pixels[:, 0] - intrinsics[0, 2]) / intrinsics[0, 0]
     y = (pixels[:, 1] - intrinsics[1, 2]) / intrinsics[1, 1]
-    directions = jp.stack([x, -y, -jp.ones_like(x)], axis=-1)
+    directions = from_opencv(jp.stack([x, y, jp.ones_like(x)], axis=-1))
     origins = jp.zeros_like(directions)
     camera_to_world = jp.linalg.inv(world_to_camera)
     args = camera_to_world, origins, directions
     origins, directions = paz.algebra.transform_rays(*args)
     return origins, paz.algebra.normalize(directions)
+
+
+def from_opencv(points3D):
+    """Convert OpenCV camera points to the `paz.graphics` camera frame.
+
+      OpenCV (paz.pointcloud, paz.pinhole)     paz.graphics
+            z forward                              y up
+           /                                       |
+          o---- x right                            o---- x right
+          |                                       /
+          y down                        camera looks along -z
+
+    `points3D` are points or vectors of shape `(..., 3)`. NumPy arrays stay
+    NumPy arrays and JAX arrays stay JAX arrays. `to_opencv` is the inverse.
+    """
+    return points3D * np.array([1.0, -1.0, -1.0], np.float32)
+
+
+def to_opencv(points3D):
+    """Convert `paz.graphics` camera points to the OpenCV camera frame.
+
+      OpenCV (paz.pointcloud, paz.pinhole)     paz.graphics
+            z forward                              y up
+           /                                       |
+          o---- x right                            o---- x right
+          |                                       /
+          y down                        camera looks along -z
+
+    `points3D` are points or vectors of shape `(..., 3)`. The flip is its own
+    inverse, so this is the same operation as `from_opencv`.
+    """
+    return from_opencv(points3D)
 
 
 def compute_intrinsics(y_FOV, H, W):
