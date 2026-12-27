@@ -39,7 +39,7 @@ def Observable(distribution_fn, name=None):
     def call(*args):
         edges = list(args)
         log_prob = build_log_prob(trace)
-        args = (log_prob, None, sample, None, node_name, edges, None)
-        return Variable(*args, distribution_fn, None, trace=trace)
+        fields = (log_prob, None, sample, None, node_name, edges, None)
+        return Variable(*fields, distribution_fn, None, trace=trace)
 
     return call

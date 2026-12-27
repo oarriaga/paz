@@ -1,3 +1,5 @@
+import inspect
+
 import jax
 import jax.numpy as jp
 import pytest
@@ -117,3 +119,24 @@ def test_prior_log_prob_is_total_of_trace():
     assert prior.log_prob(values).shape == ()
     assert prior.log_prob(values) == trace.log_prob
     assert prior.log_prob_inverse(values) == trace_inverse.log_prob
+
+
+def test_prior_log_prob_matches_closed_form():
+    # log N(x; 0, 1) = -x^2/2 - log(2 pi)/2, and log|d exp(u)/du| = u.
+    normal = paz.distributions.Normal(0.0, 1.0)
+    prior = Prior(normal, bijector=paz.bijectors.Exp(), name="x")
+    constant = -0.5 * jp.log(2.0 * jp.pi)
+    values = jp.array([0.5, 1.0])
+    expected = 2.0 * constant - 0.5 * (0.25 + 1.0)
+    assert jp.isclose(prior.log_prob(values), expected)
+    expected = 2.0 * constant - 0.5 * (jp.exp(1.0) + jp.exp(2.0)) + 1.5
+    assert jp.isclose(prior.log_prob_inverse(values), expected)
+
+
+def test_prior_log_prob_shows_its_arguments():
+    prior = Prior(paz.distributions.Normal(0.0, 1.0), name="x")
+    log_prob, log_prob_inverse = prior.log_prob, prior.log_prob_inverse
+    assert log_prob.__name__ == "log_prob"
+    assert log_prob_inverse.__name__ == "log_prob_inverse"
+    assert str(inspect.signature(log_prob)) == "(forward_sample)"
+    assert str(inspect.signature(log_prob_inverse)) == "(inverse_sample)"

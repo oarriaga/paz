@@ -503,8 +503,9 @@ def test_log_prob_inverse_includes_jacobian_correction():
     jacobian = bijector.forward_log_det_jacobian(unconstrained.x)
     log_prob_with_jacobian = log_prob_without_jacobian + jacobian
 
-    assert jp.isclose(trace.log_probs["x"], log_prob_with_jacobian), \
-        f"Jacobian not applied: {trace.log_probs['x']} != {log_prob_with_jacobian}"
+    log_prob = trace.log_probs["x"]
+    assert jp.isclose(log_prob, log_prob_with_jacobian), \
+        f"Jacobian not applied: {log_prob} != {log_prob_with_jacobian}"
 
 
 # =============================================================================

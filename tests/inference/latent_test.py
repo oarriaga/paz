@@ -94,3 +94,17 @@ def test_latent_log_prob_is_total_of_trace():
     assert latent.log_prob(*args) == latent.trace(*args).log_prob
     log_prob_inverse = latent.log_prob_inverse(*args)
     assert log_prob_inverse == latent.trace_inverse(*args).log_prob
+
+
+def test_latent_log_prob_matches_closed_form():
+    # With mu = 1: log N(x; mu, 1) = -(x - mu)^2/2 - log(2 pi)/2. The affine
+    # bijector x = 2 u adds log(2) for each of the two elements.
+    def distribution_fn(mu):
+        return paz.distributions.Normal(mu, 1.0)
+
+    latent = Latent(distribution_fn, paz.bijectors.Scale(2.0), "x")()
+    values, mu = jp.array([0.5, 1.5]), jp.array(1.0)
+    expected = -jp.log(2.0 * jp.pi) - 0.5 * (0.25 + 0.25)
+    assert jp.isclose(latent.log_prob(values, mu), expected)
+    expected = -jp.log(2.0 * jp.pi) - 0.5 * (0.0 + 4.0) + 2.0 * jp.log(2.0)
+    assert jp.isclose(latent.log_prob_inverse(values, mu), expected)

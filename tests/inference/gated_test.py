@@ -53,3 +53,13 @@ def test_gated_log_prob_is_total_of_trace():
     assert gated.log_prob(*args) == gated.trace(*args).log_prob
     log_prob_inverse = gated.log_prob_inverse(*args)
     assert log_prob_inverse == gated.trace_inverse(*args).log_prob
+
+
+def test_gated_log_prob_matches_closed_form():
+    # Off, all mass is at 0. On, the value 1 has probability 0.5. The gate
+    # has no bijector, so both spaces agree.
+    gated = Gated(build_choice, name="x")()
+    off, on = jp.array(0.0), jp.array(1.0)
+    assert jp.isclose(gated.log_prob(jp.array(0.0), off), 0.0)
+    assert jp.isclose(gated.log_prob(jp.array(1.0), on), jp.log(0.5))
+    assert jp.isclose(gated.log_prob_inverse(jp.array(1.0), on), jp.log(0.5))

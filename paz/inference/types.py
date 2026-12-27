@@ -62,6 +62,8 @@ PGM = namedtuple(
     ],
     defaults=[None] * 20,
 )
+# A fitted density scores all variables jointly, so it has no log probability
+# per node and its `trace` fields are None. The prior of a model has them.
 Density = namedtuple(
     "Density",
     [
@@ -88,6 +90,7 @@ Likelihood = namedtuple(
         "trace",
         "trace_inverse",
     ],
+    defaults=[None] * 2,
 )
 DiscretePosterior = namedtuple(
     "DiscretePosterior",

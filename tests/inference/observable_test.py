@@ -64,3 +64,14 @@ def test_observable_log_prob_is_total_of_trace():
     assert observable.log_prob(*args).shape == ()
     assert observable.log_prob(*args) == observable.trace(*args).log_prob
     assert observable.trace_inverse is None
+
+
+def test_observable_log_prob_matches_closed_form():
+    def likelihood(mu):
+        return paz.distributions.Normal(mu, 2.0)
+
+    observable = Observable(likelihood, name="y")(jp.array(0.0))
+    log_prob = observable.log_prob(jp.array([1.0, 5.0]), jp.array(1.0))
+    # Two elements, with residuals 0 and 2 standard deviations.
+    expected = -jp.log(2.0 * jp.pi) - 2.0 * jp.log(2.0) - 0.5 * 4.0
+    assert jp.isclose(log_prob, expected)

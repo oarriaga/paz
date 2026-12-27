@@ -441,3 +441,24 @@ def test_trace_jits_and_differentiates():
     x = jp.exp(0.5)
     expected = -(x**2) + 1.0 + (3.0 - 2.0 * x) * x
     assert jp.isclose(gradient, expected)
+
+
+def test_prior_likelihood_and_model_match_closed_form():
+    # x ~ N(0, 1) with x = exp(u), and y_0, y_1 ~ N(x, 1).
+    model = build_bijected_observable_model()
+    data = {"y": jp.array([1.0, 2.0])}
+    constant = -0.5 * jp.log(2.0 * jp.pi)
+    sample = {"x": jp.array(2.0)}
+    log_prior = constant - 2.0
+    log_likelihood = 2.0 * constant - 0.5
+    assert jp.isclose(model.prior.log_prob(sample), log_prior)
+    assert jp.isclose(model.likelihood.log_prob(sample, data), log_likelihood)
+    assert jp.isclose(model.log_prob(sample, data), log_prior + log_likelihood)
+    # The likelihood is a density over y, so it has no log-determinant.
+    sample = {"x": jp.log(2.0)}
+    log_prior = log_prior + jp.log(2.0)
+    actual = model.likelihood.log_prob_inverse(sample, data)
+    assert jp.isclose(actual, log_likelihood)
+    assert jp.isclose(model.prior.log_prob_inverse(sample), log_prior)
+    actual = model.log_prob_inverse(sample, data)
+    assert jp.isclose(actual, log_prior + log_likelihood)

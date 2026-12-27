@@ -1,3 +1,5 @@
+from functools import wraps
+
 import jax
 
 from paz.inference.types import Trace
@@ -18,9 +20,13 @@ def squeeze_pytree(pytree):
 
 
 def build_log_prob(trace):
+    # Without names to copy, `wraps` only makes `help` show the arguments.
+    @wraps(trace, assigned=())
     def log_prob(*args, **kwargs):
+        """Returns the total log probability, `trace(...).log_prob`."""
         return trace(*args, **kwargs).log_prob
 
+    log_prob.__name__ = trace.__name__.replace("trace", "log_prob")
     return log_prob
 
 
