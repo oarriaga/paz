@@ -70,7 +70,7 @@ from paz import applications
 from paz import utils
 from paz.utils import pytree
 from paz.utils import assert_snapshot
-from paz.utils.caching import cache, clear_cache
+from paz.utils.caching import cache, clear_cache, precompile
 from paz.abstract import tree
 from paz import callbacks
 from paz import layers

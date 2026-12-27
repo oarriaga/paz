@@ -426,3 +426,17 @@ def test_cache_wrapping_touches_no_disk(tmp_path):
     assert not cache_dir.exists()
     cached(jp.ones(3))
     assert cache_dir.exists()
+
+
+def test_precompile_builds_one_program_per_argument_set():
+    @jax.jit
+    def scale(x, factor):
+        return factor * x
+
+    arguments = [(jp.array([1.0, 2.0]),), (jp.array([1.0, 2.0, 3.0]),)]
+    kwargs = {"factor": jp.array(2.0)}
+    short, long = paz.precompile(scale, arguments, kwargs)
+    assert short(*arguments[0], **kwargs).tolist() == [2.0, 4.0]
+    assert long(*arguments[1], **kwargs).tolist() == [2.0, 4.0, 6.0]
+    for program, args in zip([short, long], arguments):
+        assert jp.array_equal(program(*args, **kwargs), scale(*args, **kwargs))
