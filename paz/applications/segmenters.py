@@ -7,7 +7,6 @@ stays bounded; preprocessing and the light prompt decoder run eagerly because
 their shapes vary per call.
 """
 import numpy as np
-import jax
 
 import paz
 from paz.backend.draw import overlay_masks
@@ -17,8 +16,7 @@ FOREGROUND = (30, 144, 255)
 
 
 def SAM(model, multimask, draw):
-    encoder = jax.jit(model.image_encoder.__call__)
-    model = model._replace(image_encoder=encoder)
+    model = paz.sam2.image.compile_encoder(model)
     if draw is None:
         draw = overlay_best_mask
 

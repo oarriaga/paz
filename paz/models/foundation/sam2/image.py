@@ -2,17 +2,20 @@
 
 Encode the image once, then segment as many prompts as needed::
 
-    model = paz.models.SAMHieraSmall21()
+    model = paz.sam2.image.compile_encoder(paz.models.SAMHieraSmall21())
     encoding = paz.sam2.image.encode(model, image)
     box = [x_min, y_min, x_max, y_max]
     mask, score = paz.sam2.image.segment(encoding, box=box)
     point = dict(points=[[x, y]], labels=[1])
     masks, scores = paz.sam2.image.segment_candidates(encoding, **point)
 
-``encode`` runs the heavy image encoder; every call after it is cheap. A prompt
-says which object is meant: ``points`` with one label each (1 on the object, 0
-off it), a ``box``, or both. Points are ``(x, y)`` and boxes ``(x_min, y_min,
-x_max, y_max)``, in pixels of the original image.
+``encode`` runs the heavy image encoder; every call after it is cheap. The
+encoder runs uncompiled, which is slow and needs much more memory, unless the
+model went through ``compile_encoder`` first.
+
+A prompt says which object is meant: ``points`` with one label each (1 on the
+object, 0 off it), a ``box``, or both. Points are ``(x, y)`` and boxes
+``(x_min, y_min, x_max, y_max)``, in pixels of the original image.
 
 ``segment`` returns one mask; use it when the prompt is clear, such as a box or
 several points. One point can be ambiguous (a button, the shirt, or the
@@ -25,6 +28,7 @@ passed back as ``mask``, one ``(256, 256)`` array, to refine a result.
 """
 from collections import namedtuple
 
+import jax
 import jax.numpy as jp
 
 import paz
@@ -39,11 +43,23 @@ Features = namedtuple("Features", FEATURES)
 Encoding = namedtuple("Encoding", ["model", "features"])
 
 
+def compile_encoder(model):
+    """Returns the model with its image encoder compiled by `jax.jit`.
+
+    Every image is resized to 1024x1024 before the encoder, so it compiles once
+    for all image sizes. Compiled, it also frees intermediate results early and
+    needs much less memory. The outputs are those of the original model.
+    """
+    # Unlike `__call__`, a lambda also accepts an already compiled encoder.
+    encoder = jax.jit(lambda pixels: model.image_encoder(pixels))
+    return model._replace(image_encoder=encoder)
+
+
 def encode(model, image):
     """Runs the image encoder once, for any number of prompts.
 
     # Arguments
-    - `model`: SAM 2 model, e.g. `paz.models.SAMHieraSmall21()`.
+    - `model`: SAM 2 model, preferably from `compile_encoder`.
     - `image`: RGB image of shape `(H, W, 3)` with values in `[0, 255]`.
 
     # Returns
@@ -60,6 +76,9 @@ def encode(model, image):
 
 def segment(encoding, points=None, labels=None, box=None, mask=None):
     """Segments the object that the prompt describes.
+
+    Always returns the decoder's first mask. `paz.sam2.video` instead chooses
+    among all four and yields logits, so the two are not interchangeable.
 
     # Arguments
     - `encoding`: `Encoding` of the image, from `encode`.
@@ -118,9 +137,10 @@ def build_dense(model, mask):
     if mask is None:
         zeros = jp.zeros((1, MASK_INPUT, MASK_INPUT, 1), jp.float32)
         _, dense = model.mask_downscaling(zeros)
-        return dense
-    mask = jp.asarray(mask, jp.float32).reshape(1, MASK_INPUT, MASK_INPUT, 1)
-    dense, _ = model.mask_downscaling(mask)
+    else:
+        shape = (1, MASK_INPUT, MASK_INPUT, 1)
+        mask = jp.asarray(mask, jp.float32).reshape(shape)
+        dense, _ = model.mask_downscaling(mask)
     return dense
 
 
@@ -139,4 +159,5 @@ def segment_candidates(encoding, points=None, labels=None, box=None, mask=None):
     Boolean masks of shape `(3, H, W)` and their scores of shape `(3,)`.
     """
     masks, scores, _ = decode(encoding, points, labels, box, mask)
+    # Masks 1 to 3 are the decoder's candidates for an ambiguous prompt.
     return masks[0, 1:] > 0.0, scores[0, 1:]

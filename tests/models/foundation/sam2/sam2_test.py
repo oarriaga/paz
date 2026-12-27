@@ -6,6 +6,7 @@ import jax.numpy as jp
 import pytest
 
 import paz
+from paz.applications.segmenters import SAM
 from paz.models.foundation.sam2 import hiera, image_encoder
 from paz.models.foundation.sam2 import prompt_encoder, mask_decoder
 from paz.models.foundation.sam2 import model as sam2_model
@@ -103,23 +104,20 @@ def test_mask_decoder_shapes():
     assert np.array(tokens).shape == (1, 4, 256)
 
 
-def jit_image_encoder(bundle):
-    # An eager call keeps every activation of the 1024x1024 encoder alive and
-    # needs more than 8 GB of memory; the jitted call stays near 2 GB.
-    encoder = bundle.image_encoder
-    return bundle._replace(image_encoder=jax.jit(lambda x: encoder(x)))
-
-
 @pytest.fixture(scope="module")
 def bundle():
-    return jit_image_encoder(sam2_model.build(TINY))
+    # An eager call keeps every activation of the 1024x1024 encoder alive and
+    # needs more than 8 GB of memory; the compiled call stays near 2 GB.
+    return paz.sam2.image.compile_encoder(sam2_model.build(TINY))
 
 
 @pytest.fixture(scope="module")
-def encoding(bundle):
-    # Random weights and pixels give masks with both signs, so the comparisons
-    # with the logits below are not between constant arrays.
-    image = np.random.RandomState(0).randint(0, 256, (80, 120, 3), np.uint8)
+def image():
+    return np.random.RandomState(0).randint(0, 256, (80, 120, 3), np.uint8)
+
+
+@pytest.fixture(scope="module")
+def encoding(bundle, image):
     return paz.sam2.image.encode(bundle, image)
 
 
@@ -134,6 +132,9 @@ def test_decode_shapes(encoding, prompt):
     assert logits.shape == (1, 4, 80, 120)
     assert scores.shape == (1, 4)
     assert low_resolution.shape == (1, 4, 256, 256)
+    # Constant masks would make the comparisons in the tests below empty.
+    assert (logits > 0).any()
+    assert (logits <= 0).any()
 
 
 @pytest.mark.parametrize("prompt", PROMPTS)
@@ -161,10 +162,23 @@ def test_segment_candidates_are_last_decoded_masks(encoding, prompt):
 
 
 def test_low_resolution_logits_prompt_a_second_segmentation(encoding):
-    _, _, low_resolution = paz.sam2.image.decode(encoding, **POINT)
+    logits, _, low_resolution = paz.sam2.image.decode(encoding, **POINT)
     previous = low_resolution[0, 0]
-    mask, _ = paz.sam2.image.segment(encoding, mask=previous, **POINT)
-    assert mask.shape == (80, 120)
+    refined, _, _ = paz.sam2.image.decode(encoding, mask=previous, **POINT)
+    assert refined.shape == logits.shape
+    assert not np.allclose(refined, logits, atol=1e-3)
+
+
+def test_application_without_multimask_returns_the_single_mask(bundle, image):
+    segment = SAM(bundle, multimask=False, draw=False)
+    masks, scores = segment(image, **POINT)
+    encoding = paz.sam2.image.encode(bundle, image)
+    mask, score = paz.sam2.image.segment(encoding, **POINT)
+    assert masks.shape == (1, 80, 120)
+    assert masks.dtype == bool
+    assert scores.shape == (1,)
+    assert np.array_equal(masks[0], mask)
+    assert np.allclose(scores[0], score, atol=1e-5)
 
 
 def test_encode_and_segment_candidates_jit_cache_is_stable(bundle):
@@ -194,6 +208,6 @@ def test_window_partition_jit_cache_is_stable():
                     reason="set PAZ_SAM2_DOWNLOAD to fetch hosted weights")
 def test_pretrained_download_and_embed_shape():
     from paz.models import SAMHieraTiny21
-    bundle = jit_image_encoder(SAMHieraTiny21())
+    bundle = paz.sam2.image.compile_encoder(SAMHieraTiny21())
     encoding = paz.sam2.image.encode(bundle, np.zeros((64, 96, 3), np.uint8))
     assert np.array(encoding.features.image_embed).shape == (1, 64, 64, 256)

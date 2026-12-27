@@ -29,11 +29,6 @@ def enable_compilation_cache():
     jax.config.update("jax_persistent_cache_min_compile_time_secs", 0.0)
 
 
-def jit_image_encoder(model):
-    encoder = jax.jit(model.image_encoder.__call__)
-    return model._replace(image_encoder=encoder)
-
-
 def warmup_decoder(encoding):
     for num_points in range(1, MAX_NUM_WARMUP_POINTS + 1):
         points = [(0, 0)] * num_points
@@ -62,7 +57,8 @@ if __name__ == "__main__":
 
     enable_compilation_cache()
     image = paz.image.load(args.image) if args.image else fetch_image()
-    model = jit_image_encoder(paz.models.SAMHieraSmall21())
+    model = paz.models.SAMHieraSmall21()
+    model = paz.sam2.image.compile_encoder(model)
     encoding = paz.sam2.image.encode(model, image)
     print("Warming SAM prompt decoder...")
     warmup_decoder(encoding)
