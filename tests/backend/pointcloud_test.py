@@ -23,10 +23,12 @@ from paz.backend.pointcloud import (
     mean_nearest_neighbor_distance,
     merge,
     move_along_normals,
+    pad,
     remove_outliers,
     sample,
     split,
     stdv,
+    thin,
     to_camera_coordinates,
     to_depth,
     transform,
@@ -409,3 +411,48 @@ def test_chamfer_distance_gradient_is_finite_for_coincident_points():
     expected = jp.array([[0.0, 0.0, 0.0], [0.0, -1.0, 0.0]])
     assert jp.isclose(chamfer_distance(points_a, points_b), 0.5)
     assert jp.allclose(gradient, expected)
+
+
+def test_thin_keeps_every_second_point():
+    pointcloud = jp.arange(15.0).reshape(5, 3)
+    expected = jp.array([[0.0, 1.0, 2.0], [6.0, 7.0, 8.0], [12.0, 13.0, 14.0]])
+    assert jp.array_equal(thin(pointcloud, 3), expected)
+
+
+def test_thin_can_return_fewer_than_size():
+    assert thin(jp.arange(5), 4).tolist() == [0, 2, 4]
+
+
+def test_thin_keeps_short_and_empty_inputs():
+    assert thin(jp.arange(3), 3).tolist() == [0, 1, 2]
+    assert thin(jp.arange(3), 10).tolist() == [0, 1, 2]
+    assert thin(jp.zeros((0, 3)), 10).shape == (0, 3)
+
+
+def test_pad_fills_points_with_one_entry():
+    pointcloud = jp.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+    padded, is_valid = pad(pointcloud, 3, [0.0, 0.0, -1.0])
+    expected = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [0.0, 0.0, -1.0]]
+    assert padded.tolist() == expected
+    assert is_valid.tolist() == [True, True, False]
+
+
+def test_pad_casts_fill_to_boolean():
+    padded, is_valid = pad(jp.array([True, False]), 4, 0.0)
+    assert padded.dtype == bool
+    assert padded.tolist() == [True, False, False, False]
+    assert is_valid.tolist() == [True, True, False, False]
+
+
+def test_pad_full_and_empty_pointclouds():
+    full, full_is_valid = pad(jp.array([1.0, 2.0]), 2, 9.0)
+    empty, empty_is_valid = pad(jp.zeros((0, 3)), 2, 9.0)
+    assert full.tolist() == [1.0, 2.0]
+    assert full_is_valid.tolist() == [True, True]
+    assert empty.tolist() == [[9.0, 9.0, 9.0], [9.0, 9.0, 9.0]]
+    assert empty_is_valid.tolist() == [False, False]
+
+
+def test_pad_rejects_more_points_than_size():
+    with pytest.raises(ValueError, match="3 values do not fit in size 2"):
+        pad(jp.zeros((3, 3)), 2, 0.0)

@@ -2,6 +2,7 @@ from collections import namedtuple
 
 import jax
 import jax.numpy as jp
+import numpy as np
 import paz
 
 FScoreMetrics = namedtuple("FScoreMetrics", ["precision", "recall", "f_score"])
@@ -181,6 +182,40 @@ def sample(key, pointcloud, num_points):
         key, len(pointcloud), shape=(num_points,), replace=False
     )
     return pointcloud[point_args]
+
+
+def thin(pointcloud, size):
+    """Keep every n-th entry, with the smallest n that leaves at most `size`.
+
+        size = 3, n = 2:  [p0 p1 p2 p3 p4] -> [p0 p2 p4]
+
+    Unlike the random `sample`, it needs no key, keeps the order and can
+    return fewer than `size` entries.
+    """
+    step = max(-(-len(pointcloud) // size), 1)
+    return pointcloud[::step]
+
+
+def pad(pointcloud, size, fill):
+    """Pad the first axis to `size` with `fill`.
+
+        size = 5:  [p0 p1 p2] -> [p0 p1 p2 f f]
+                     is_valid =  [ 1  1  1 0 0]
+
+    One compiled program then serves pointclouds of any length up to `size`.
+    `fill` is a scalar or one entry, cast to the dtype of `pointcloud`. It
+    runs in NumPy, outside `jit`. Returns JAX arrays `(padded, is_valid)`,
+    and raises `ValueError` when there are more than `size` entries.
+    """
+    num_points = len(pointcloud)
+    if num_points > size:
+        raise ValueError(f"{num_points} values do not fit in size {size}")
+    pointcloud = np.asarray(pointcloud)
+    fill_shape = (size - num_points, *pointcloud.shape[1:])
+    filling = np.broadcast_to(np.asarray(fill, pointcloud.dtype), fill_shape)
+    is_valid = np.arange(size) < num_points
+    padded = np.concatenate([pointcloud, filling])
+    return jp.asarray(padded), jp.asarray(is_valid)
 
 
 def to_camera_coordinates(pointcloud, camera_intrinsics):
