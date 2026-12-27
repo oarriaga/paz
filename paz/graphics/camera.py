@@ -42,12 +42,15 @@ def build_pixel_rays(intrinsics, pixels, world_to_camera):
 def from_opencv(points3D):
     """Convert OpenCV camera points to the `paz.graphics` camera frame.
 
-      OpenCV (paz.pointcloud, paz.pinhole)     paz.graphics
-            z forward                              y up
-           /                                       |
-          o---- x right                            o---- x right
-          |                                       /
-          y down                        camera looks along -z
+      OpenCV (paz.pointcloud, paz.pinhole)    paz.graphics
+
+            z forward (into the scene)          y up
+           /                                    |
+          o---- x right                         o---- x right
+          |                                    /
+          y down                              z backward (to the viewer)
+
+    Both frames are right-handed. The `paz.graphics` camera looks along -z.
 
     `points3D` are points or vectors of shape `(..., 3)`. NumPy arrays stay
     NumPy arrays and JAX arrays stay JAX arrays. `to_opencv` is the inverse.
@@ -58,12 +61,15 @@ def from_opencv(points3D):
 def to_opencv(points3D):
     """Convert `paz.graphics` camera points to the OpenCV camera frame.
 
-      OpenCV (paz.pointcloud, paz.pinhole)     paz.graphics
-            z forward                              y up
-           /                                       |
-          o---- x right                            o---- x right
-          |                                       /
-          y down                        camera looks along -z
+      OpenCV (paz.pointcloud, paz.pinhole)    paz.graphics
+
+            z forward (into the scene)          y up
+           /                                    |
+          o---- x right                         o---- x right
+          |                                    /
+          y down                              z backward (to the viewer)
+
+    Both frames are right-handed. The `paz.graphics` camera looks along -z.
 
     `points3D` are points or vectors of shape `(..., 3)`. The flip is its own
     inverse, so this is the same operation as `from_opencv`.

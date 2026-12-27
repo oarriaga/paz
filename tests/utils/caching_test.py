@@ -9,6 +9,7 @@ import jax
 import jax.numpy as jp
 import numpy as np
 import pytest
+from jax.experimental.compilation_cache import compilation_cache
 
 import paz
 from paz.utils import caching
@@ -29,6 +30,10 @@ def repeat(x, num, scale=1.0):
 
 def add_all(x, *rest, flag=None):
     return x + sum(rest)
+
+
+def scale_array(x, factor):
+    return factor * x
 
 
 def sum_squares(x):
@@ -428,15 +433,75 @@ def test_cache_wrapping_touches_no_disk(tmp_path):
     assert cache_dir.exists()
 
 
-def test_precompile_builds_one_program_per_argument_set():
-    @jax.jit
-    def scale(x, factor):
-        return factor * x
+@pytest.fixture
+def compilations():
+    durations = []
 
+    def record(event, duration, **kwargs):
+        if event == "/jax/core/compile/backend_compile_duration":
+            durations.append(duration)
+
+    jax.monitoring.register_event_duration_secs_listener(record)
+    yield durations
+    jax.monitoring.unregister_event_duration_listener(record)
+
+
+@pytest.fixture
+def disk_cache(tmp_path):
+    names = ["jax_compilation_cache_dir"]
+    names.append("jax_persistent_cache_min_compile_time_secs")
+    previous = [getattr(jax.config, name) for name in names]
+    for name, value in zip(names, [str(tmp_path), 0.0]):
+        jax.config.update(name, value)
+    compilation_cache.reset_cache()
+    yield tmp_path
+    for name, value in zip(names, previous):
+        jax.config.update(name, value)
+    compilation_cache.reset_cache()
+
+
+def test_precompile_builds_one_program_per_argument_set():
     arguments = [(jp.array([1.0, 2.0]),), (jp.array([1.0, 2.0, 3.0]),)]
     kwargs = {"factor": jp.array(2.0)}
-    short, long = paz.precompile(scale, arguments, kwargs)
+    function = jax.jit(scale_array)
+    short, long = paz.precompile(function, arguments, kwargs)
     assert short(*arguments[0], **kwargs).tolist() == [2.0, 4.0]
     assert long(*arguments[1], **kwargs).tolist() == [2.0, 4.0, 6.0]
     for program, args in zip([short, long], arguments):
-        assert jp.array_equal(program(*args, **kwargs), scale(*args, **kwargs))
+        expected = function(*args, **kwargs)
+        assert jp.array_equal(program(*args, **kwargs), expected)
+
+
+def test_precompile_without_argument_sets():
+    assert paz.precompile(jax.jit(sum_squares), [], {}) == []
+
+
+def test_precompile_serves_later_calls(compilations):
+    arguments = [(jp.ones(2), jp.array(2.0)), (jp.ones(3), jp.array(2.0))]
+    function = jax.jit(scale_array)
+    compilations.clear()
+    paz.precompile(function, arguments, {})
+    assert len(compilations) == 2
+    for args in arguments:
+        function(*args)
+    assert len(compilations) == 2
+
+
+def test_precompile_serves_later_calls_of_cache(tmp_path, compilations):
+    factor = jp.array(2.0)
+    arguments = [(build_pair(2), factor), (build_pair(3), factor)]
+    cached = paz.cache(scale_pair, tmp_path)
+    paz.precompile(cached, arguments, {})
+    assert len(traces) == 2
+    assert len(list_programs(tmp_path)) == 2
+    compilations.clear()
+    results = [cached(*args) for args in arguments]
+    assert compilations == []
+    assert len(traces) == 2
+    assert results[0].first.tolist() == [2.0, 2.0]
+    assert results[1].first.tolist() == [2.0, 2.0, 2.0]
+
+
+def test_precompile_writes_to_configured_disk_cache(disk_cache):
+    paz.precompile(jax.jit(sum_squares), [(np.ones(2),), (np.ones(3),)], {})
+    assert len(list(disk_cache.glob("jit_sum_squares*-cache"))) == 2

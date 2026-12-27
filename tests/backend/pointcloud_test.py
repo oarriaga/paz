@@ -444,6 +444,12 @@ def test_pad_casts_fill_to_boolean():
     assert is_valid.tolist() == [True, True, False, False]
 
 
+def test_pad_truncates_fractional_fill_for_integers():
+    padded, _ = pad(jp.array([3, 4]), 3, 1.5)
+    assert padded.dtype == jp.int32
+    assert padded.tolist() == [3, 4, 1]
+
+
 def test_pad_full_and_empty_pointclouds():
     full, full_is_valid = pad(jp.array([1.0, 2.0]), 2, 9.0)
     empty, empty_is_valid = pad(jp.zeros((0, 3)), 2, 9.0)

@@ -203,9 +203,11 @@ def pad(pointcloud, size, fill):
                      is_valid =  [ 1  1  1 0 0]
 
     One compiled program then serves pointclouds of any length up to `size`.
-    `fill` is a scalar or one entry, cast to the dtype of `pointcloud`. It
-    runs in NumPy, outside `jit`. Returns JAX arrays `(padded, is_valid)`,
-    and raises `ValueError` when there are more than `size` entries.
+    Padding runs in NumPy, before that program, because a jitted `pad` would
+    compile once per input length. `fill` is a scalar or one entry, cast to
+    the dtype of `pointcloud`: 0.5 becomes 0 in an integer array. Returns
+    JAX arrays `(padded, is_valid)`, and raises `ValueError` when there are
+    more than `size` entries.
     """
     num_points = len(pointcloud)
     if num_points > size:

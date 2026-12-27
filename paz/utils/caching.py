@@ -313,15 +313,18 @@ def precompile(function, arguments, kwargs):
     Returns:
         List with one compiled program for each tuple in `arguments`.
 
-    The programs can be called directly. Later calls of `function` find
-    them in JAX's compilation cache.
+    The programs can be called directly. In the same process, a later call
+    of `function` with arguments of the same shapes and dtypes reuses its
+    program from JAX's in-memory cache instead of compiling again. JAX also
+    writes the programs to its on-disk cache when one is configured
+    (`jax_compilation_cache_dir`), under its usual size and time limits.
     """
 
     def compile_program(lowered):
         return lowered.compile()
 
-    # tracing is not thread-safe, but XLA compiles outside Python's lock:
-    # lowering runs in turn and the programs compile at the same time
+    # lowering traces Python code, which holds Python's lock, so threads
+    # would not speed it up; XLA releases the lock while it compiles
     lowered = [function.lower(*args, **kwargs) for args in arguments]
-    with ThreadPoolExecutor(len(lowered)) as pool:
+    with ThreadPoolExecutor(max(len(lowered), 1)) as pool:
         return list(pool.map(compile_program, lowered))
