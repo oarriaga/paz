@@ -21,16 +21,16 @@ def test_gated_invalid_callable_raises():
 def test_gated_off_samples_zero_with_zero_log_prob():
     gated = Gated(build_choice, name="x")()
     sample = gated.sample(jax.random.PRNGKey(0), 1, jp.array(0.0))
-    state = gated.log_prob(sample, jp.array(0.0))
+    log_prob = gated.log_prob(sample, jp.array(0.0))
     assert sample == 0.0
-    assert jp.isclose(state.log_prob_sum, 0.0)
+    assert jp.isclose(log_prob, 0.0)
 
 
 def test_gated_on_matches_inner_distribution():
     gated = Gated(build_choice, name="x")()
-    state = gated.log_prob(jp.array(2.0), jp.array(1.0))
+    log_prob = gated.log_prob(jp.array(2.0), jp.array(1.0))
     expected = build_choice().log_prob(jp.array(2.0))
-    assert jp.isclose(state.log_prob_sum, expected)
+    assert jp.isclose(log_prob, expected)
 
 
 def test_gated_inside_pgm_scores_both_branches():
@@ -43,5 +43,13 @@ def test_gated_inside_pgm_scores_both_branches():
         expected = jp.log(0.5)
         if values.include == 1.0:
             expected = expected + build_choice().log_prob(values.choice)
-        state = model.prior.log_prob(values)
-        assert jp.isclose(state.log_prob_sum, expected)
+        log_prob = model.prior.log_prob(values)
+        assert jp.isclose(log_prob, expected)
+
+
+def test_gated_log_prob_is_total_of_trace():
+    gated = Gated(build_choice, name="x")()
+    args = (jp.array(2.0), jp.array(1.0))
+    assert gated.log_prob(*args) == gated.trace(*args).log_prob
+    log_prob_inverse = gated.log_prob_inverse(*args)
+    assert log_prob_inverse == gated.trace_inverse(*args).log_prob

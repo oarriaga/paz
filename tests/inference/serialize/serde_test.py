@@ -98,8 +98,8 @@ def test_prior_serde_roundtrip():
     prior = Prior(paz.distributions.Normal(0.0, 1.0), name="x")
     loaded = _roundtrip(prior)
     value = jp.array(0.1)
-    log_prob = prior.log_prob(value).log_prob_sum
-    log_prob_loaded = loaded.log_prob(value).log_prob_sum
+    log_prob = prior.log_prob(value)
+    log_prob_loaded = loaded.log_prob(value)
     assert jp.allclose(log_prob, log_prob_loaded)
 
 
@@ -114,8 +114,8 @@ def test_prior_serde_roundtrip_mixture():
     prior = Prior(mixture, name="x")
     loaded = _roundtrip(prior)
     value = jp.array(0.1)
-    log_prob = prior.log_prob(value).log_prob_sum
-    log_prob_loaded = loaded.log_prob(value).log_prob_sum
+    log_prob = prior.log_prob(value)
+    log_prob_loaded = loaded.log_prob(value)
     assert jp.allclose(log_prob, log_prob_loaded)
 
 
@@ -143,10 +143,6 @@ def test_pgm_serde_roundtrip():
     key = jax.random.PRNGKey(0)
     sample_inv = model.sample_inverse(key, num_samples=1)
     data = model.sample(key, num_samples=1)
-    log_prob = model.likelihood.log_prob_inverse(
-        sample_inv, data
-    ).log_prob_sum
-    log_prob_loaded = loaded.likelihood.log_prob_inverse(
-        sample_inv, data
-    ).log_prob_sum
+    log_prob = model.likelihood.log_prob_inverse(sample_inv, data)
+    log_prob_loaded = loaded.likelihood.log_prob_inverse(sample_inv, data)
     assert jp.allclose(log_prob, log_prob_loaded)

@@ -7,7 +7,6 @@ from paz.inference.prior import Prior
 from paz.inference.observable import Observable
 from paz.inference.latent import Latent
 from paz.inference.pgm import PGM
-from paz.inference.types import NodeState
 
 
 # =============================================================================
@@ -176,14 +175,11 @@ def build_multi_parent_observable_model():
 
 
 def evaluate_joint(model, params, data=None):
-    prior_state = model.prior.log_prob_inverse(params)
     if data is None:
-        return prior_state
-    likelihood_state = model.likelihood.log_prob_inverse(params, data)
-    log_prob = dict(prior_state.log_prob)
-    log_prob.update(likelihood_state.log_prob)
-    log_prob_sum = prior_state.log_prob_sum + likelihood_state.log_prob_sum
-    return NodeState(prior_state.sample, log_prob, log_prob_sum)
+        trace = model.prior.trace_inverse(params)
+    else:
+        trace = model.trace_inverse(params, data)
+    return trace
 
 
 # =============================================================================
@@ -324,26 +320,26 @@ def test_sample_forward_stdv_constrained():
 # =============================================================================
 
 
-def test_joint_log_prob_is_dict():
+def test_joint_log_probs_is_dict():
     model, data, _, _ = build_three_priors_one_observable_model()
     key = jax.random.PRNGKey(0)
     params = model.sample_inverse(key)
-    state = evaluate_joint(model, params, data)
-    assert isinstance(state.log_prob, dict)
-    assert "mean" in state.log_prob
-    assert "bias" in state.log_prob
-    assert "stdv" in state.log_prob
-    assert "y_pred" in state.log_prob
+    trace = evaluate_joint(model, params, data)
+    assert isinstance(trace.log_probs, dict)
+    assert "mean" in trace.log_probs
+    assert "bias" in trace.log_probs
+    assert "stdv" in trace.log_probs
+    assert "y_pred" in trace.log_probs
 
 
-def test_joint_log_prob_sum_equals_sum_of_log_probs():
+def test_joint_log_prob_equals_sum_of_log_probs():
     model, data, _, _ = build_three_priors_one_observable_model()
     key = jax.random.PRNGKey(0)
     params = model.sample_inverse(key)
-    state = evaluate_joint(model, params, data)
-    expected_sum = sum(state.log_prob.values())
-    assert jp.isclose(state.log_prob_sum, expected_sum), \
-        f"log_prob_sum {state.log_prob_sum} != sum {expected_sum}"
+    trace = evaluate_joint(model, params, data)
+    expected_sum = sum(trace.log_probs.values())
+    assert jp.isclose(trace.log_prob, expected_sum), \
+        f"log_prob {trace.log_prob} != sum {expected_sum}"
 
 
 # =============================================================================
@@ -360,30 +356,30 @@ def test_likelihood_missing_observation_raises():
 
 
 # =============================================================================
-# Tests: log_prob_inverse returns constrained samples
+# Tests: trace_inverse returns constrained samples
 # =============================================================================
 
 
-def test_log_prob_inverse_returns_constrained_sample():
+def test_trace_inverse_returns_constrained_sample():
     model, bijector, (low, high) = build_single_prior_with_bijector_model()
     key = jax.random.PRNGKey(42)
     for _ in range(100):
         key, subkey = jax.random.split(key)
         params = model.sample_inverse(subkey)
-        state = model.prior.log_prob_inverse(params)
-        assert low <= state.sample.x <= high, \
-            f"sample {state.sample.x} not in [{low}, {high}]"
+        trace = model.prior.trace_inverse(params)
+        assert low <= trace.sample.x <= high, \
+            f"sample {trace.sample.x} not in [{low}, {high}]"
 
 
-def test_log_prob_inverse_returns_constrained_stdv():
+def test_trace_inverse_returns_constrained_stdv():
     model, data, bijector, (low, high) = build_three_priors_one_observable_model()
     key = jax.random.PRNGKey(42)
     for _ in range(100):
         key, subkey = jax.random.split(key)
         params = model.sample_inverse(subkey)
-        state = model.prior.log_prob_inverse(params)
-        assert low <= state.sample.stdv <= high, \
-            f"stdv {state.sample.stdv} not in [{low}, {high}]"
+        trace = model.prior.trace_inverse(params)
+        assert low <= trace.sample.stdv <= high, \
+            f"stdv {trace.sample.stdv} not in [{low}, {high}]"
 
 
 # =============================================================================
@@ -397,9 +393,9 @@ def test_log_prob_no_nan_single_prior_with_bijector():
     for _ in range(100):
         key, subkey = jax.random.split(key)
         params = model.sample_inverse(subkey)
-        state = evaluate_joint(model, params)
-        assert jp.isfinite(state.log_prob_sum), \
-            f"log_prob_sum is not finite: {state.log_prob_sum}"
+        trace = evaluate_joint(model, params)
+        assert jp.isfinite(trace.log_prob), \
+            f"log_prob is not finite: {trace.log_prob}"
 
 
 def test_log_prob_no_nan_three_priors():
@@ -408,9 +404,9 @@ def test_log_prob_no_nan_three_priors():
     for _ in range(100):
         key, subkey = jax.random.split(key)
         params = model.sample_inverse(subkey)
-        state = evaluate_joint(model, params, data)
-        assert jp.isfinite(state.log_prob_sum), \
-            f"log_prob_sum is not finite: {state.log_prob_sum}, params={params}"
+        trace = evaluate_joint(model, params, data)
+        assert jp.isfinite(trace.log_prob), \
+            f"log_prob is not finite: {trace.log_prob}, params={params}"
 
 
 def test_log_prob_no_nan_hierarchical():
@@ -419,9 +415,9 @@ def test_log_prob_no_nan_hierarchical():
     for _ in range(100):
         key, subkey = jax.random.split(key)
         params = model.sample_inverse(subkey)
-        state = evaluate_joint(model, params, data)
-        assert jp.isfinite(state.log_prob_sum), \
-            f"log_prob_sum is not finite: {state.log_prob_sum}, params={params}"
+        trace = evaluate_joint(model, params, data)
+        assert jp.isfinite(trace.log_prob), \
+            f"log_prob is not finite: {trace.log_prob}, params={params}"
 
 
 def test_log_prob_no_nan_two_observables():
@@ -430,9 +426,9 @@ def test_log_prob_no_nan_two_observables():
     for _ in range(100):
         key, subkey = jax.random.split(key)
         params = model.sample_inverse(subkey)
-        state = evaluate_joint(model, params, data)
-        assert jp.isfinite(state.log_prob_sum), \
-            f"log_prob_sum is not finite: {state.log_prob_sum}, params={params}"
+        trace = evaluate_joint(model, params, data)
+        assert jp.isfinite(trace.log_prob), \
+            f"log_prob is not finite: {trace.log_prob}, params={params}"
 
 
 def test_log_prob_no_nan_multi_parent_observable():
@@ -441,9 +437,9 @@ def test_log_prob_no_nan_multi_parent_observable():
     for _ in range(100):
         key, subkey = jax.random.split(key)
         params = model.sample_inverse(subkey)
-        state = evaluate_joint(model, params, data)
-        assert jp.isfinite(state.log_prob_sum), \
-            f"log_prob_sum is not finite: {state.log_prob_sum}"
+        trace = evaluate_joint(model, params, data)
+        assert jp.isfinite(trace.log_prob), \
+            f"log_prob is not finite: {trace.log_prob}"
 
 
 # =============================================================================
@@ -455,10 +451,7 @@ def test_vmap_log_prob_single_prior():
     model = build_single_prior_model()
     key = jax.random.PRNGKey(0)
     positions = model.sample_inverse(key, num_samples=4)
-    log_density_fn = lambda params: model.prior.log_prob_inverse(
-        params
-    ).log_prob_sum
-    log_densities = jax.vmap(log_density_fn)(positions)
+    log_densities = jax.vmap(model.prior.log_prob_inverse)(positions)
     assert log_densities.shape == (4,)
     assert jp.all(jp.isfinite(log_densities))
 
@@ -469,7 +462,7 @@ def test_vmap_log_prob_three_priors():
     positions = model.sample_inverse(key, num_samples=4)
     log_density_fn = lambda params: evaluate_joint(
         model, params, data
-    ).log_prob_sum
+    ).log_prob
     log_densities = jax.vmap(log_density_fn)(positions)
     assert log_densities.shape == (4,)
     assert jp.all(jp.isfinite(log_densities)), f"NaN in log_densities: {log_densities}"
@@ -481,7 +474,7 @@ def test_vmap_log_prob_hierarchical():
     positions = model.sample_inverse(key, num_samples=4)
     log_density_fn = lambda params: evaluate_joint(
         model, params, data
-    ).log_prob_sum
+    ).log_prob
     log_densities = jax.vmap(log_density_fn)(positions)
     assert log_densities.shape == (4,)
     assert jp.all(jp.isfinite(log_densities)), f"NaN in log_densities: {log_densities}"
@@ -503,15 +496,15 @@ def test_log_prob_inverse_includes_jacobian_correction():
 
     key = jax.random.PRNGKey(42)
     unconstrained = model.sample_inverse(key)
-    state = model.prior.log_prob_inverse(unconstrained)
+    trace = model.prior.trace_inverse(unconstrained)
 
     constrained = bijector(unconstrained.x)
     log_prob_without_jacobian = distribution.log_prob(constrained)
     jacobian = bijector.forward_log_det_jacobian(unconstrained.x)
     log_prob_with_jacobian = log_prob_without_jacobian + jacobian
 
-    assert jp.isclose(state.log_prob["x"], log_prob_with_jacobian), \
-        f"Jacobian not applied: {state.log_prob['x']} != {log_prob_with_jacobian}"
+    assert jp.isclose(trace.log_probs["x"], log_prob_with_jacobian), \
+        f"Jacobian not applied: {trace.log_probs['x']} != {log_prob_with_jacobian}"
 
 
 # =============================================================================
@@ -546,8 +539,8 @@ def test_observable_receives_constrained_stdv():
         key, subkey = jax.random.split(key)
         params = model.sample_inverse(subkey)
         if params.stdv < 0:
-            state = evaluate_joint(model, params, data)
-            assert jp.isfinite(state.log_prob_sum), \
+            trace = evaluate_joint(model, params, data)
+            assert jp.isfinite(trace.log_prob), \
                 f"NaN when unconstrained stdv={params.stdv} (should be transformed)"
 
 
@@ -647,11 +640,11 @@ def test_two_observables_log_prob():
     model, data, _, _ = build_two_observables_model()
     key = jax.random.PRNGKey(0)
     params = model.sample_inverse(key)
-    state = model.likelihood.log_prob_inverse(params, data)
-    assert "y1" in state.log_prob
-    assert "y2" in state.log_prob
-    assert jp.isfinite(state.log_prob["y1"])
-    assert jp.isfinite(state.log_prob["y2"])
+    trace = model.likelihood.trace_inverse(params, data)
+    assert "y1" in trace.log_probs
+    assert "y2" in trace.log_probs
+    assert jp.isfinite(trace.log_probs["y1"])
+    assert jp.isfinite(trace.log_probs["y2"])
 
 
 # =============================================================================
@@ -668,11 +661,11 @@ def test_extreme_unconstrained_values():
     extreme_values = [-10.0, -5.0, 0.0, 5.0, 10.0]
     for val in extreme_values:
         params = Sample(x=jp.array(val))
-        state = model.prior.log_prob_inverse(params)
-        assert jp.isfinite(state.log_prob_sum), \
+        trace = model.prior.trace_inverse(params)
+        assert jp.isfinite(trace.log_prob), \
             f"NaN for extreme unconstrained value {val}"
-        assert low <= state.sample.x <= high, \
-            f"Constrained value {state.sample.x} out of bounds for input {val}"
+        assert low <= trace.sample.x <= high, \
+            f"Constrained value {trace.sample.x} out of bounds for input {val}"
 
 
 def test_log_prob_with_manual_params():
@@ -682,9 +675,9 @@ def test_log_prob_with_manual_params():
     Sample = namedtuple("Sample", ["mean", "bias", "stdv"])
 
     params = Sample(mean=jp.array(0.5), bias=jp.array(0.1), stdv=jp.array(0.0))
-    state = evaluate_joint(model, params, data)
-    assert jp.isfinite(state.log_prob_sum)
-    assert state.sample.stdv > 0, "stdv should be transformed to positive"
+    trace = evaluate_joint(model, params, data)
+    assert jp.isfinite(trace.log_prob)
+    assert trace.sample.stdv > 0, "stdv should be transformed to positive"
 
 
 # =============================================================================
@@ -720,14 +713,15 @@ def test_pgm_log_prob_inverse_equals_prior_plus_likelihood():
     model, data, _, _ = build_three_priors_one_observable_model()
     params = model.sample_inverse(jax.random.PRNGKey(0))
     log_density = model.log_prob_inverse(params, data)
-    expected = evaluate_joint(model, params, data)
-    assert jp.isclose(log_density, expected.log_prob_sum)
+    log_prior = model.prior.log_prob_inverse(params)
+    log_likelihood = model.likelihood.log_prob_inverse(params, data)
+    assert jp.isclose(log_density, log_prior + log_likelihood)
 
 
 def test_pgm_log_prob_inverse_adds_jacobian_to_log_prob():
     model, data, bijector, _ = build_three_priors_one_observable_model()
     params = model.sample_inverse(jax.random.PRNGKey(1))
-    forward_params = model.prior.log_prob_inverse(params).sample
+    forward_params = model.prior.trace_inverse(params).sample
     inverse_log_density = model.log_prob_inverse(params, data)
     forward_log_density = model.log_prob(forward_params, data)
     jacobian = bijector.forward_log_det_jacobian(params.stdv)

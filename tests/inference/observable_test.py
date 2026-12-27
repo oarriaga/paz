@@ -19,9 +19,9 @@ def test_observable_log_prob_matches_distribution():
     obs = Observable(likelihood, name="y")(jp.array(0.0))
     observation = jp.array(0.5)
     mu = jp.array(0.0)
-    state = obs.log_prob(observation, mu)
+    log_prob = obs.log_prob(observation, mu)
     expected = paz.distributions.Normal(mu, 1.0).log_prob(observation)
-    assert jp.isclose(state.log_prob_sum, expected)
+    assert jp.isclose(log_prob, expected)
 
 
 def test_observable_log_prob_inverse_is_none():
@@ -52,3 +52,15 @@ def test_observable_builder_called_twice_keeps_separate_edges():
     observable_b = build_observable(parent_b)
     assert [edge.name for edge in observable_a.edges] == ["a"]
     assert [edge.name for edge in observable_b.edges] == ["b"]
+
+
+def test_observable_log_prob_is_total_of_trace():
+    def likelihood(mu):
+        return paz.distributions.Normal(mu, 1.0)
+
+    observable = Observable(likelihood, name="y")(jp.array(0.0))
+    args = (jp.array([0.1, 0.2, 0.3]), jp.array(0.1))
+    assert observable.trace(*args).log_probs.shape == (3,)
+    assert observable.log_prob(*args).shape == ()
+    assert observable.log_prob(*args) == observable.trace(*args).log_prob
+    assert observable.trace_inverse is None

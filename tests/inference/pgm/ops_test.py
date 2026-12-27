@@ -244,8 +244,8 @@ def test_prior_log_prob_fwd_matches_distribution():
     theta_inv = model.prior.sample_inverse(key)
     theta_fwd = to_forward_samples(model.prior.latent_space, theta_inv)
     expected_fwd = paz.distributions.Uniform(low, high).log_prob(theta_fwd.x)
-    actual_fwd = model.prior.log_prob(theta_fwd).log_prob_sum
-    actual_inv = model.prior.log_prob_inverse(theta_inv).log_prob_sum
+    actual_fwd = model.prior.log_prob(theta_fwd)
+    actual_inv = model.prior.log_prob_inverse(theta_inv)
     expected_inv = expected_fwd + bijector.forward_log_det_jacobian(theta_inv.x)
     assert jp.isclose(actual_fwd, expected_fwd)
     assert jp.isclose(actual_inv, expected_inv)
@@ -267,7 +267,7 @@ def test_likelihood_log_prob_matches_observables():
     y1 = paz.distributions.Normal(theta.mean, theta.stdv)
     y2 = paz.distributions.Normal(theta.mean + 1, theta.stdv)
     expected = y1.log_prob(data["y1"]).sum() + y2.log_prob(data["y2"]).sum()
-    actual = model.likelihood.log_prob_inverse(theta_inv, data).log_prob_sum
+    actual = model.likelihood.log_prob_inverse(theta_inv, data)
     assert jp.isclose(actual, expected)
 
 
@@ -277,12 +277,8 @@ def test_likelihood_accepts_forward_samples_and_list_data():
     theta_inv = model.prior.sample_inverse(key)
     theta_fwd = to_forward_samples(model.prior.latent_space, theta_inv)
     data_list = [data["y1"], data["y2"]]
-    inv_log_prob = model.likelihood.log_prob_inverse(
-        theta_inv, data
-    ).log_prob_sum
-    fwd_log_prob = model.likelihood.log_prob(
-        theta_fwd, data_list
-    ).log_prob_sum
+    inv_log_prob = model.likelihood.log_prob_inverse(theta_inv, data)
+    fwd_log_prob = model.likelihood.log_prob(theta_fwd, data_list)
     assert jp.isclose(inv_log_prob, fwd_log_prob)
 
 
@@ -290,12 +286,8 @@ def test_likelihood_accepts_single_output_value():
     model, observations = build_single_observable_model()
     key = jax.random.PRNGKey(5)
     theta_inv = model.sample_inverse(key)
-    expected = model.likelihood.log_prob_inverse(
-        theta_inv, {"y": observations}
-    ).log_prob_sum
-    actual = model.likelihood.log_prob_inverse(
-        theta_inv, observations
-    ).log_prob_sum
+    expected = model.likelihood.log_prob_inverse(theta_inv, {"y": observations})
+    actual = model.likelihood.log_prob_inverse(theta_inv, observations)
     assert jp.isclose(actual, expected)
 
 
@@ -313,10 +305,10 @@ def test_likelihood_scores_observable_without_parents():
     y = Observable(lambda mu: paz.distributions.Normal(mu, 1.0), name="y")(mu)
     z = Observable(lambda: normal, name="z")()
     likelihood = PGM([mu], [y, z], "parentless_observable").likelihood
-    state = likelihood.log_prob({"mu": 0.0}, {"y": 0.0, "z": 3.0})
-    assert jp.isclose(state.log_prob["z"], normal.log_prob(3.0))
+    trace = likelihood.trace({"mu": 0.0}, {"y": 0.0, "z": 3.0})
+    assert jp.isclose(trace.log_probs["z"], normal.log_prob(3.0))
     expected = normal.log_prob(jp.array([0.0, 3.0])).sum()
-    assert jp.isclose(state.log_prob_sum, expected)
+    assert jp.isclose(trace.log_prob, expected)
 
 
 def test_sample_inverse_draws_children_from_forward_parents():
@@ -398,3 +390,54 @@ def test_log_prob_vmaps_and_jits_over_many_samples():
     first = jax.tree.map(lambda leaf: leaf[0], samples)
     assert log_probs.shape == (5,)
     assert jp.isclose(log_probs[0], model.log_prob_inverse(first, data))
+
+
+def build_bijected_observable_model():
+    normal = paz.distributions.Normal(0.0, 1.0)
+    x = Prior(normal, bijector=paz.bijectors.Exp(), name="x")
+    y = Observable(lambda x: paz.distributions.Normal(x, 1.0), name="y")(x)
+    return PGM([x], [y], "bijected_observable")
+
+
+def test_prior_and_likelihood_log_prob_are_totals_of_trace():
+    model = build_bijected_observable_model()
+    sample, data = {"x": jp.array(0.5)}, {"y": jp.array([1.0, 2.0])}
+    prior, likelihood = model.prior, model.likelihood
+    trace = prior.trace(sample)
+    assert prior.log_prob(sample) == trace.log_prob
+    trace = prior.trace_inverse(sample)
+    assert prior.log_prob_inverse(sample) == trace.log_prob
+    trace = likelihood.trace(sample, data)
+    assert likelihood.log_prob(sample, data) == trace.log_prob
+    trace = likelihood.trace_inverse(sample, data)
+    assert likelihood.log_prob_inverse(sample, data) == trace.log_prob
+    assert trace.log_probs["y"].shape == ()
+
+
+def test_model_trace_joins_prior_and_likelihood():
+    model = build_bijected_observable_model()
+    sample, data = {"x": jp.array(0.5)}, {"y": jp.array([1.0, 2.0])}
+    assert model.log_prob(sample, data) == model.trace(sample, data).log_prob
+    trace = model.trace_inverse(sample, data)
+    assert model.log_prob_inverse(sample, data) == trace.log_prob
+    log_prior = model.prior.log_prob_inverse(sample)
+    log_likelihood = model.likelihood.log_prob_inverse(sample, data)
+    assert trace.log_probs == {"x": log_prior, "y": log_likelihood}
+    assert jp.isclose(trace.sample.x, jp.exp(0.5))
+    assert jp.array_equal(trace.sample.y, data["y"])
+
+
+def test_trace_jits_and_differentiates():
+    model = build_bijected_observable_model()
+    sample, data = {"x": jp.array(0.5)}, {"y": jp.array([1.0, 2.0])}
+
+    def compute_log_prob(sample):
+        return model.trace_inverse(sample, data).log_prob
+
+    trace = jax.jit(model.trace_inverse)(sample, data)
+    assert jp.isclose(trace.log_prob, compute_log_prob(sample))
+    gradient = jax.grad(compute_log_prob)(sample)["x"]
+    # d/du of -x^2/2 + u - sum((y - x)^2)/2 with x = exp(u), y = (1, 2)
+    x = jp.exp(0.5)
+    expected = -(x**2) + 1.0 + (3.0 - 2.0 * x) * x
+    assert jp.isclose(gradient, expected)

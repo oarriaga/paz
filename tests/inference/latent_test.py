@@ -18,9 +18,9 @@ def test_latent_log_prob_matches_distribution():
     latent = Latent(distribution_fn, name="x")()
     forward_sample = jp.array(0.5)
     mu = jp.array(0.1)
-    state = latent.log_prob(forward_sample, mu)
+    log_prob = latent.log_prob(forward_sample, mu)
     expected = paz.distributions.Normal(mu, 1.0).log_prob(forward_sample)
-    assert jp.isclose(state.log_prob_sum, expected)
+    assert jp.isclose(log_prob, expected)
 
 
 def test_latent_log_prob_inverse_adds_jacobian():
@@ -34,8 +34,8 @@ def test_latent_log_prob_inverse_adds_jacobian():
     forward_sample = bijector(inverse_sample)
     expected = paz.distributions.Normal(mu, 1.0).log_prob(forward_sample)
     expected = expected + bijector.forward_log_det_jacobian(inverse_sample)
-    state = latent.log_prob_inverse(inverse_sample, mu)
-    assert jp.isclose(state.log_prob_sum, expected)
+    log_prob = latent.log_prob_inverse(inverse_sample, mu)
+    assert jp.isclose(log_prob, expected)
 
 
 def test_latent_log_det_covers_vector_event():
@@ -48,9 +48,9 @@ def test_latent_log_det_covers_vector_event():
     forward_sample = jp.exp(inverse_sample)
     expected = distribution_fn(mu).log_prob(forward_sample)
     expected = expected + inverse_sample.sum()
-    state = latent.log_prob_inverse(inverse_sample, mu)
-    assert state.log_prob.shape == ()
-    assert jp.isclose(state.log_prob_sum, expected)
+    trace = latent.trace_inverse(inverse_sample, mu)
+    assert trace.log_probs.shape == ()
+    assert jp.isclose(trace.log_prob, expected)
 
 
 def test_latent_sample_inverse_batch_shape():
@@ -81,3 +81,16 @@ def test_latent_builder_called_twice_keeps_separate_edges():
     latent_a, latent_b = build_latent(parent_a), build_latent(parent_b)
     assert [edge.name for edge in latent_a.edges] == ["a"]
     assert [edge.name for edge in latent_b.edges] == ["b"]
+
+
+def test_latent_log_prob_is_total_of_trace():
+    def distribution_fn(mu):
+        return paz.distributions.Normal(mu, 1.0)
+
+    latent = Latent(distribution_fn, paz.bijectors.Exp(), "x")()
+    args = (jp.array([0.1, 0.2, 0.3]), jp.array(0.1))
+    assert latent.trace(*args).log_probs.shape == (3,)
+    assert latent.log_prob(*args).shape == ()
+    assert latent.log_prob(*args) == latent.trace(*args).log_prob
+    log_prob_inverse = latent.log_prob_inverse(*args)
+    assert log_prob_inverse == latent.trace_inverse(*args).log_prob

@@ -9,7 +9,7 @@ from paz.inference.latent_space import (
     to_forward_samples,
     to_inverse_samples,
 )
-from paz.inference.types import NodeState
+from paz.inference.types import Trace
 
 
 def build_sample_inverse(graph, prior_sample_inverse):
@@ -80,81 +80,80 @@ def compute_sample_shapes(sample):
     return jax.tree.map(jp.shape, sample(jax.random.PRNGKey(0)))
 
 
-def build_prior_log_prob(graph, shapes, inverse_shapes):
+def build_prior_trace(graph, shapes, inverse_shapes):
     nodes = graph.latent_nodes_sorted
     latent_space = graph.latent_space
 
-    def prior_log_prob(samples):
+    def prior_trace(samples):
         forward_samples = as_one_sample(latent_space, samples, shapes)
         log_probs = compute_log_probs(nodes, forward_samples._asdict())
-        return build_node_state(forward_samples, log_probs)
+        return build_trace(forward_samples, log_probs)
 
-    def prior_log_prob_inverse(samples):
+    def prior_trace_inverse(samples):
         args = (latent_space, samples, inverse_shapes)
         inverse_samples = as_one_sample(*args)
         forward_samples = to_forward_samples(latent_space, inverse_samples)
         values = forward_samples._asdict()
         inverse_values = inverse_samples._asdict()
         log_probs = compute_inverse_log_probs(nodes, values, inverse_values)
-        return build_node_state(forward_samples, log_probs)
+        return build_trace(forward_samples, log_probs)
 
-    return prior_log_prob, prior_log_prob_inverse
+    return prior_trace, prior_trace_inverse
 
 
 def compute_log_probs(nodes, values):
     log_probs = {}
     for node in nodes:
         parents = [values[edge.name] for edge in node.edges]
-        state = node.log_prob(values[node.name], *parents)
-        log_probs[node.name] = state.log_prob_sum
+        log_probs[node.name] = node.log_prob(values[node.name], *parents)
     return log_probs
 
 
-def build_node_state(sample, log_probs):
-    log_prob_sum = sum(log_probs.values(), jp.array(0.0))
-    return NodeState(sample, log_probs, log_prob_sum)
+def build_trace(sample, log_probs):
+    log_prob = sum(log_probs.values(), jp.array(0.0))
+    return Trace(sample, log_probs, log_prob)
 
 
 def compute_inverse_log_probs(nodes, values, inverse_values):
     log_probs = {}
     for node in nodes:
         parents = [values[edge.name] for edge in node.edges]
-        state = node.log_prob_inverse(inverse_values[node.name], *parents)
-        log_probs[node.name] = state.log_prob_sum
+        args = (inverse_values[node.name], *parents)
+        log_probs[node.name] = node.log_prob_inverse(*args)
     return log_probs
 
 
 def build_prior_prob(prior_log_prob, prior_log_prob_inverse):
     def prior_prob(samples):
-        return jp.exp(prior_log_prob(samples).log_prob_sum)
+        return jp.exp(prior_log_prob(samples))
 
     def prior_prob_inverse(samples):
-        return jp.exp(prior_log_prob_inverse(samples).log_prob_sum)
+        return jp.exp(prior_log_prob_inverse(samples))
 
     return prior_prob, prior_prob_inverse
 
 
-def build_likelihood_log_prob(graph, shapes, inverse_shapes):
+def build_likelihood_trace(graph, shapes, inverse_shapes):
     latent_space, Sample = graph.latent_space, graph.Sample
     nodes, output_nodes = graph.observable_nodes, graph.output_nodes
 
-    def compute_state(forward_samples, observations):
+    def compute_trace(forward_samples, observations):
         values = {**forward_samples._asdict(), **observations}
         log_probs = compute_log_probs(nodes, values)
-        return build_node_state(Sample(**values), log_probs)
+        return build_trace(Sample(**values), log_probs)
 
-    def likelihood_log_prob(samples, data):
+    def likelihood_trace(samples, data):
         observations = build_observations(data, output_nodes, nodes)
         forward_samples = as_one_sample(latent_space, samples, shapes)
-        return compute_state(forward_samples, observations)
+        return compute_trace(forward_samples, observations)
 
-    def likelihood_log_prob_inverse(samples, data):
+    def likelihood_trace_inverse(samples, data):
         observations = build_observations(data, output_nodes, nodes)
         args = (latent_space, samples, inverse_shapes)
         forward_samples = to_forward_samples(latent_space, as_one_sample(*args))
-        return compute_state(forward_samples, observations)
+        return compute_trace(forward_samples, observations)
 
-    return likelihood_log_prob, likelihood_log_prob_inverse
+    return likelihood_trace, likelihood_trace_inverse
 
 
 def build_observations(data, output_nodes, observable_nodes):
@@ -164,18 +163,24 @@ def build_observations(data, output_nodes, observable_nodes):
     return {name: data_mapping[name] for name in names}
 
 
-def build_log_density(prior, likelihood):
-    def log_prob(samples, data):
-        log_prior = prior.log_prob(samples).log_prob_sum
-        log_likelihood = likelihood.log_prob(samples, data).log_prob_sum
-        return log_prior + log_likelihood
+def build_joint_trace(prior, likelihood):
+    def trace(samples, data):
+        prior_trace = prior.trace(samples)
+        return merge_traces(prior_trace, likelihood.trace(samples, data))
 
-    def log_prob_inverse(samples, data):
-        log_prior = prior.log_prob_inverse(samples).log_prob_sum
-        log_likelihood = likelihood.log_prob_inverse(samples, data)
-        return log_prior + log_likelihood.log_prob_sum
+    def trace_inverse(samples, data):
+        prior_trace = prior.trace_inverse(samples)
+        likelihood_trace = likelihood.trace_inverse(samples, data)
+        return merge_traces(prior_trace, likelihood_trace)
 
-    return log_prob, log_prob_inverse
+    return trace, trace_inverse
+
+
+# The likelihood trace already holds the sample of every node.
+def merge_traces(prior_trace, likelihood_trace):
+    log_probs = {**prior_trace.log_probs, **likelihood_trace.log_probs}
+    log_prob = prior_trace.log_prob + likelihood_trace.log_prob
+    return Trace(likelihood_trace.sample, log_probs, log_prob)
 
 
 def build_configure(inference_defaults):
