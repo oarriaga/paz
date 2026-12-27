@@ -314,8 +314,9 @@ def precompile(function, arguments, kwargs):
         List with one compiled program for each tuple in `arguments`.
 
     The programs can be called directly. In the same process, a later call
-    of `function` with arguments of the same shapes and dtypes reuses its
-    program from JAX's in-memory cache instead of compiling again. JAX also
+    of `function` reuses its program from JAX's in-memory cache instead of
+    compiling again. For that the call needs arguments of the same shapes
+    and dtypes, passed the same way: those of `kwargs` by keyword. JAX also
     writes the programs to its on-disk cache when one is configured
     (`jax_compilation_cache_dir`), under its usual size and time limits.
     """
@@ -326,5 +327,7 @@ def precompile(function, arguments, kwargs):
     # lowering traces Python code, which holds Python's lock, so threads
     # would not speed it up; XLA releases the lock while it compiles
     lowered = [function.lower(*args, **kwargs) for args in arguments]
-    with ThreadPoolExecutor(max(len(lowered), 1)) as pool:
+    # more threads than cores only add compiler memory
+    num_threads = min(len(lowered), os.cpu_count() or 1)
+    with ThreadPoolExecutor(max(num_threads, 1)) as pool:
         return list(pool.map(compile_program, lowered))
