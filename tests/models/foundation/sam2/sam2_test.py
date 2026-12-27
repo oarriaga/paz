@@ -7,7 +7,8 @@ import pytest
 
 from paz.models.foundation.sam2 import hiera, image_encoder
 from paz.models.foundation.sam2 import prompt_encoder, mask_decoder
-from paz.models.foundation.sam2 import model as sam2_model, predict
+from paz.models.foundation.sam2 import model as sam2_model
+from paz.models.foundation.sam2 import image as sam2_image
 from paz.models.foundation.sam2 import preprocessing
 from paz.models.foundation.sam2.windows import window_partition
 from paz.models.foundation.sam2.windows import window_unpartition
@@ -114,25 +115,70 @@ def bundle():
     return jit_image_encoder(sam2_model.build(TINY))
 
 
-def test_single_and_multimask_selection(bundle):
-    state = predict.encode_image(bundle, np.zeros((80, 120, 3), np.uint8))
-    point = [[60.0, 40.0]]
-    masks, scores, low = predict.predict(state, points=point, labels=[1])
-    multi, multi_scores = predict.select(masks, scores, multimask=True)
-    single, _ = predict.select(masks, scores, multimask=False)
-    assert np.array(multi).shape == (1, 3, 80, 120)
-    assert np.array(single).shape == (1, 1, 80, 120)
-    assert np.array(multi_scores).shape == (1, 3)
+@pytest.fixture(scope="module")
+def encoding(bundle):
+    # Random weights and pixels give masks with both signs, so the comparisons
+    # with the logits below are not between constant arrays.
+    image = np.random.RandomState(0).randint(0, 256, (80, 120, 3), np.uint8)
+    return sam2_image.encode(bundle, image)
 
 
-def test_box_and_point_box_shapes(bundle):
-    state = predict.encode_image(bundle, np.zeros((80, 120, 3), np.uint8))
-    rectangle = [10.0, 10.0, 60.0, 50.0]
-    box = predict.predict(state, box=rectangle)[0]
-    kwargs = dict(points=[[30.0, 30.0]], labels=[1], box=rectangle)
-    combined = predict.predict(state, **kwargs)[0]
-    assert np.array(box).shape == (1, 4, 80, 120)
-    assert np.array(combined).shape == (1, 4, 80, 120)
+POINT = dict(points=[[60.0, 40.0]], labels=[1])
+BOX = dict(box=[10.0, 10.0, 60.0, 50.0])
+PROMPTS = [POINT, BOX, {**POINT, **BOX}]
+
+
+@pytest.mark.parametrize("prompt", PROMPTS)
+def test_decode_shapes(encoding, prompt):
+    logits, scores, low_resolution = sam2_image.decode(encoding, **prompt)
+    assert logits.shape == (1, 4, 80, 120)
+    assert scores.shape == (1, 4)
+    assert low_resolution.shape == (1, 4, 256, 256)
+
+
+@pytest.mark.parametrize("prompt", PROMPTS)
+def test_segment_is_first_decoded_mask(encoding, prompt):
+    logits, scores, _ = sam2_image.decode(encoding, **prompt)
+    mask, score = sam2_image.segment(encoding, **prompt)
+    assert mask.shape == (80, 120)
+    assert mask.dtype == bool
+    assert score.shape == ()
+    assert np.array_equal(mask, logits[0, 0] > 0)
+    assert np.array_equal(score, scores[0, 0])
+
+
+@pytest.mark.parametrize("prompt", PROMPTS)
+def test_segment_candidates_are_last_decoded_masks(encoding, prompt):
+    logits, scores, _ = sam2_image.decode(encoding, **prompt)
+    masks, candidate_scores = sam2_image.segment_candidates(encoding, **prompt)
+    assert masks.shape == (3, 80, 120)
+    assert masks.dtype == bool
+    assert candidate_scores.shape == (3,)
+    for index in range(3):
+        assert np.array_equal(masks[index], logits[0, index + 1] > 0)
+        assert np.array_equal(candidate_scores[index], scores[0, index + 1])
+
+
+def test_low_resolution_logits_prompt_a_second_segmentation(encoding):
+    _, _, low_resolution = sam2_image.decode(encoding, **POINT)
+    previous = low_resolution[0, 0]
+    mask, _ = sam2_image.segment(encoding, mask=previous, **POINT)
+    assert mask.shape == (80, 120)
+
+
+def test_encode_and_segment_candidates_jit_cache_is_stable(bundle):
+    @jax.jit
+    def segment_box(image, box):
+        encoding = sam2_image.encode(bundle, image)
+        return sam2_image.segment_candidates(encoding, box=box)
+
+    for offset in range(2):
+        image = jp.full((80, 120, 3), offset, jp.uint8)
+        box = jp.array([10.0, 10.0, 60.0, 50.0]) + offset
+        masks, scores = segment_box(image, box)
+    assert masks.shape == (3, 80, 120)
+    assert scores.shape == (3,)
+    assert segment_box._cache_size() == 1
 
 
 def test_window_partition_jit_cache_is_stable():
@@ -148,5 +194,5 @@ def test_window_partition_jit_cache_is_stable():
 def test_pretrained_download_and_embed_shape():
     from paz.models import SAMHieraTiny21
     bundle = jit_image_encoder(SAMHieraTiny21())
-    state = predict.encode_image(bundle, np.zeros((64, 96, 3), np.uint8))
-    assert np.array(state.features.image_embed).shape == (1, 64, 64, 256)
+    encoding = sam2_image.encode(bundle, np.zeros((64, 96, 3), np.uint8))
+    assert np.array(encoding.features.image_embed).shape == (1, 64, 64, 256)

@@ -10,9 +10,7 @@ import numpy as np
 import jax
 
 import paz
-from paz.models.foundation.sam2 import predict
-from paz.models.foundation.sam2.preprocessing import preprocess_image
-from paz.models.foundation.sam2.prompt_encoder import dense_positional_encoding
+from paz.models.foundation.sam2 import image as sam2_image
 from paz.backend.draw import overlay_masks
 
 BACKGROUND = (0, 0, 0)
@@ -20,23 +18,20 @@ FOREGROUND = (30, 144, 255)
 
 
 def SAM(model, multimask, draw):
-    encode = jax.jit(lambda pixels: model.image_encoder(pixels))
-    image_pe = dense_positional_encoding(model.point_encoder)[None]
+    encoder = jax.jit(model.image_encoder.__call__)
+    model = model._replace(image_encoder=encoder)
     if draw is None:
         draw = overlay_best_mask
 
-    def encode_image(image):
-        pixels = preprocess_image(image)[None]
-        embedding, high_res_0, high_res_1, _ = encode(pixels)
-        size = image.shape[:2]
-        parts = (embedding, high_res_0, high_res_1, image_pe, size)
-        return predict.State(model, predict.Features(*parts))
-
     def call(image, points=None, labels=None, box=None, mask=None):
-        state = encode_image(image)
-        outputs = predict.predict(state, points, labels, box, mask)
-        masks, scores = predict.select(outputs[0], outputs[1], multimask)
-        return np.array(masks[0]) > 0, np.array(scores[0])
+        encoding = sam2_image.encode(model, image)
+        prompt = points, labels, box, mask
+        if multimask:
+            masks, scores = sam2_image.segment_candidates(encoding, *prompt)
+        else:
+            mask, score = sam2_image.segment(encoding, *prompt)
+            masks, scores = np.expand_dims(mask, 0), np.expand_dims(score, 0)
+        return np.array(masks), np.array(scores)
 
     if not callable(draw):
         return call

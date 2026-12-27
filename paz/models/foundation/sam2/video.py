@@ -26,7 +26,7 @@ from paz.models.foundation.sam2 import memory_attention, memory_encoder
 from paz.models.foundation.sam2.configuration import IMAGE_SIZE, MEMORY_DIM
 from paz.models.foundation.sam2.configuration import NUM_MEMORIES
 from paz.models.foundation.sam2.configuration import PROMPT_EMBED_DIM
-from paz.models.foundation.sam2.predict import build_dense, build_prompt
+from paz.models.foundation.sam2.image import build_dense, build_prompt
 from paz.models.foundation.sam2.preprocessing import preprocess_image
 from paz.models.foundation.sam2.prompt_encoder import GRID, MASK_INPUT
 from paz.models.foundation.sam2.prompt_encoder import dense_positional_encoding
