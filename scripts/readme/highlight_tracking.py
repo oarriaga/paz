@@ -4,7 +4,6 @@ import jax
 import jax.numpy as jp
 import numpy as np
 import paz
-from paz.models.foundation.sam2.video import Prompt
 
 from style import DANDELION, TEAL, CORAL, GROUND, INK, BORDER, to_uint8
 from style import downsample
@@ -24,7 +23,7 @@ def track_orbit(H, W, angles):
     boxes = build_boxes(poses[0], intrinsics, (H, W))
     prompts = []
     for object_arg, box in enumerate(boxes):
-        prompts.append(Prompt(0, object_arg + 1, box=box))
+        prompts.append(paz.sam2.video.Prompt(0, object_arg + 1, box=box))
     track = paz.applications.TrackSAMHieraSmall21(draw=False)
     tracks = [masks for _, masks in track(frames, prompts)]
     return frames, tracks, boxes

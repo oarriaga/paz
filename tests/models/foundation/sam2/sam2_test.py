@@ -5,9 +5,11 @@ import jax
 import jax.numpy as jp
 import pytest
 
+import paz
+from paz.applications.segmenters import SAM
 from paz.models.foundation.sam2 import hiera, image_encoder
 from paz.models.foundation.sam2 import prompt_encoder, mask_decoder
-from paz.models.foundation.sam2 import model as sam2_model, predict
+from paz.models.foundation.sam2 import model as sam2_model
 from paz.models.foundation.sam2 import preprocessing
 from paz.models.foundation.sam2.windows import window_partition
 from paz.models.foundation.sam2.windows import window_unpartition
@@ -102,37 +104,96 @@ def test_mask_decoder_shapes():
     assert np.array(tokens).shape == (1, 4, 256)
 
 
-def jit_image_encoder(bundle):
+@pytest.fixture(scope="module")
+def bundle():
     # An eager call keeps every activation of the 1024x1024 encoder alive and
-    # needs more than 8 GB of memory; the jitted call stays near 2 GB.
-    encoder = bundle.image_encoder
-    return bundle._replace(image_encoder=jax.jit(lambda x: encoder(x)))
+    # needs more than 8 GB of memory; the compiled call stays near 2 GB.
+    return paz.sam2.image.compile_encoder(sam2_model.build(TINY))
 
 
 @pytest.fixture(scope="module")
-def bundle():
-    return jit_image_encoder(sam2_model.build(TINY))
+def image():
+    return np.random.RandomState(0).randint(0, 256, (80, 120, 3), np.uint8)
 
 
-def test_single_and_multimask_selection(bundle):
-    state = predict.encode_image(bundle, np.zeros((80, 120, 3), np.uint8))
-    point = [[60.0, 40.0]]
-    masks, scores, low = predict.predict(state, points=point, labels=[1])
-    multi, multi_scores = predict.select(masks, scores, multimask=True)
-    single, _ = predict.select(masks, scores, multimask=False)
-    assert np.array(multi).shape == (1, 3, 80, 120)
-    assert np.array(single).shape == (1, 1, 80, 120)
-    assert np.array(multi_scores).shape == (1, 3)
+@pytest.fixture(scope="module")
+def encoding(bundle, image):
+    return paz.sam2.image.encode(bundle, image)
 
 
-def test_box_and_point_box_shapes(bundle):
-    state = predict.encode_image(bundle, np.zeros((80, 120, 3), np.uint8))
-    rectangle = [10.0, 10.0, 60.0, 50.0]
-    box = predict.predict(state, box=rectangle)[0]
-    kwargs = dict(points=[[30.0, 30.0]], labels=[1], box=rectangle)
-    combined = predict.predict(state, **kwargs)[0]
-    assert np.array(box).shape == (1, 4, 80, 120)
-    assert np.array(combined).shape == (1, 4, 80, 120)
+POINT = dict(points=[[60.0, 40.0]], labels=[1])
+BOX = dict(box=[10.0, 10.0, 60.0, 50.0])
+PROMPTS = [POINT, BOX, {**POINT, **BOX}]
+
+
+@pytest.mark.parametrize("prompt", PROMPTS)
+def test_decode_shapes(encoding, prompt):
+    logits, scores, low_resolution = paz.sam2.image.decode(encoding, **prompt)
+    assert logits.shape == (4, 80, 120)
+    assert scores.shape == (4,)
+    assert low_resolution.shape == (4, 256, 256)
+    # Constant masks would make the comparisons in the tests below empty.
+    assert (logits > 0).any()
+    assert (logits <= 0).any()
+
+
+@pytest.mark.parametrize("prompt", PROMPTS)
+def test_segment_is_first_decoded_mask(encoding, prompt):
+    logits, scores, _ = paz.sam2.image.decode(encoding, **prompt)
+    mask, score = paz.sam2.image.segment(encoding, **prompt)
+    assert mask.shape == (80, 120)
+    assert mask.dtype == bool
+    assert score.shape == ()
+    assert np.array_equal(mask, logits[0] > 0)
+    assert np.array_equal(score, scores[0])
+
+
+@pytest.mark.parametrize("prompt", PROMPTS)
+def test_segment_candidates_are_last_decoded_masks(encoding, prompt):
+    logits, scores, _ = paz.sam2.image.decode(encoding, **prompt)
+    outputs = paz.sam2.image.segment_candidates(encoding, **prompt)
+    masks, candidate_scores = outputs
+    assert masks.shape == (3, 80, 120)
+    assert masks.dtype == bool
+    assert candidate_scores.shape == (3,)
+    for index in range(3):
+        assert np.array_equal(masks[index], logits[index + 1] > 0)
+        assert np.array_equal(candidate_scores[index], scores[index + 1])
+
+
+def test_low_resolution_logits_prompt_a_second_segmentation(encoding):
+    logits, _, low_resolution = paz.sam2.image.decode(encoding, **POINT)
+    previous = low_resolution[0]
+    refined, _, _ = paz.sam2.image.decode(encoding, mask=previous, **POINT)
+    assert refined.shape == logits.shape
+    assert not np.allclose(refined, logits, atol=1e-3)
+
+
+def test_application_without_multimask_returns_the_single_mask(bundle, image):
+    segment = SAM(bundle, multimask=False, draw=False)
+    masks, scores = segment(image, **POINT)
+    encoding = paz.sam2.image.encode(bundle, image)
+    mask, score = paz.sam2.image.segment(encoding, **POINT)
+    assert masks.shape == (1, 80, 120)
+    assert masks.dtype == bool
+    assert scores.shape == (1,)
+    assert np.array_equal(masks[0], mask)
+    assert np.allclose(scores[0], score, atol=1e-5)
+
+
+def test_encode_and_segment_candidates_jit_cache_is_stable(bundle):
+    @jax.jit
+    def segment_box(image, box):
+        encoding = paz.sam2.image.encode(bundle, image)
+        return paz.sam2.image.segment_candidates(encoding, box=box)
+
+    for offset in range(2):
+        image = jp.full((80, 120, 3), offset, jp.uint8)
+        box = jp.array([10.0, 10.0, 60.0, 50.0]) + offset
+        masks, scores = segment_box(image, box)
+    assert masks.shape == (3, 80, 120)
+    assert scores.shape == (3,)
+    assert segment_box._cache_size() == 1
 
 
 def test_window_partition_jit_cache_is_stable():
@@ -147,6 +208,6 @@ def test_window_partition_jit_cache_is_stable():
                     reason="set PAZ_SAM2_DOWNLOAD to fetch hosted weights")
 def test_pretrained_download_and_embed_shape():
     from paz.models import SAMHieraTiny21
-    bundle = jit_image_encoder(SAMHieraTiny21())
-    state = predict.encode_image(bundle, np.zeros((64, 96, 3), np.uint8))
-    assert np.array(state.features.image_embed).shape == (1, 64, 64, 256)
+    bundle = paz.sam2.image.compile_encoder(SAMHieraTiny21())
+    encoding = paz.sam2.image.encode(bundle, np.zeros((64, 96, 3), np.uint8))
+    assert np.array(encoding.features.image_embed).shape == (1, 64, 64, 256)

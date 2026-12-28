@@ -5,7 +5,6 @@ import jax.numpy as jp
 import numpy as np
 import paz
 from paz.graphics.mesh.silhouette import project_to_pixels
-from paz.models.foundation.sam2.video import Prompt
 
 from style import DANDELION, TEAL, CORAL, GROUND, GALLERY_SIZE, BORDER
 from style import downsample, tile_panels, to_uint8
@@ -23,7 +22,8 @@ def draw_tracks(H, W, num_frames, shown):
     points = project(centers, poses[0], intrinsics)
     prompts = []
     for object_arg, point in enumerate(points):
-        prompts.append(Prompt(0, object_arg + 1, points=[point], labels=[1]))
+        prompt = dict(points=[point], labels=[1])
+        prompts.append(paz.sam2.video.Prompt(0, object_arg + 1, **prompt))
     track = paz.applications.TrackSAMHieraSmall21(draw=False)
     colors = [(0, 0, 0)] + [to_uint8(color) for color in [TEAL, CORAL]]
     colors = colors + [to_uint8(DANDELION)]

@@ -66,6 +66,7 @@ from paz.models.clustering import KMeans
 from paz.models import transformers
 from paz.models.foundation import dinov2
 from paz.models.foundation import depth_anything3
+from paz.models.foundation import sam2
 from paz import applications
 from paz import utils
 from paz.utils import pytree

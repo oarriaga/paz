@@ -12,7 +12,6 @@ import numpy as np
 import jax
 
 import paz
-from paz.models.foundation.sam2 import video
 from paz.models.foundation.sam2.model import submodels
 from paz.backend.draw import lincolor, overlay_masks
 
@@ -25,7 +24,7 @@ def SAM(model, draw):
         draw = overlay_objects
 
     def call(images, prompts):
-        for frame, masks in video.track(bundle, images, prompts):
+        for frame, masks in paz.sam2.video.track(bundle, images, prompts):
             yield frame, np.array(masks) > 0
 
     if not callable(draw):
@@ -44,8 +43,13 @@ def compile_submodels(model):
     compiled = {}
     for name, submodel in submodels(model):
         if name != "point_encoder":
-            compiled[name] = jax.jit(submodel.__call__)
+            compiled[name] = compile_submodel(submodel)
     return model._replace(**compiled)
+
+
+def compile_submodel(submodel):
+    # Unlike `__call__`, a lambda also accepts an already compiled submodel.
+    return jax.jit(lambda *arguments: submodel(*arguments))
 
 
 def overlay_objects(image, masks):
