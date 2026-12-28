@@ -2,7 +2,6 @@ from collections import namedtuple
 
 import jax
 import jax.numpy as jp
-import numpy as np
 import paz
 
 FScoreMetrics = namedtuple("FScoreMetrics", ["precision", "recall", "f_score"])
@@ -203,21 +202,20 @@ def pad(pointcloud, size, fill):
                      is_valid =  [ 1  1  1 0 0]
 
     One compiled program then serves pointclouds of any length up to `size`.
-    Padding runs in NumPy, before that program, because a jitted `pad` would
-    compile once per input length. `fill` is a scalar or one entry, cast to
-    the dtype of `pointcloud`: 0.5 becomes 0 in an integer array. Returns
-    JAX arrays `(padded, is_valid)`, and raises `ValueError` when there are
-    more than `size` entries.
+    Call it before that program: inside `jax.jit` it compiles once per
+    input length. `fill` is a scalar or one entry, cast to the dtype of
+    `pointcloud`: 0.5 becomes 0 in an integer array. Returns
+    `(padded, is_valid)`, and raises `ValueError` when there are more than
+    `size` entries.
     """
     num_points = len(pointcloud)
     if num_points > size:
         raise ValueError(f"{num_points} values do not fit in size {size}")
-    pointcloud = np.asarray(pointcloud)
+    pointcloud = jp.asarray(pointcloud)
     fill_shape = (size - num_points, *pointcloud.shape[1:])
-    filling = np.broadcast_to(np.asarray(fill, pointcloud.dtype), fill_shape)
-    is_valid = np.arange(size) < num_points
-    padded = np.concatenate([pointcloud, filling])
-    return jp.asarray(padded), jp.asarray(is_valid)
+    filling = jp.broadcast_to(jp.asarray(fill, pointcloud.dtype), fill_shape)
+    is_valid = jp.arange(size) < num_points
+    return jp.concatenate([pointcloud, filling]), is_valid
 
 
 def to_camera_coordinates(pointcloud, camera_intrinsics):
