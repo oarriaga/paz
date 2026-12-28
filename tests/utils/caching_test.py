@@ -436,14 +436,17 @@ def test_cache_wrapping_touches_no_disk(tmp_path):
 @pytest.fixture
 def compilations():
     durations = []
+    is_recording = True
 
     def record(event, duration, **kwargs):
-        if event == "/jax/core/compile/backend_compile_duration":
+        is_compilation = event == "/jax/core/compile/backend_compile_duration"
+        if is_recording and is_compilation:
             durations.append(duration)
 
     jax.monitoring.register_event_duration_secs_listener(record)
     yield durations
-    jax.monitoring.unregister_event_duration_listener(record)
+    # older jax versions cannot remove a listener, so it is switched off
+    is_recording = False
 
 
 @pytest.fixture
