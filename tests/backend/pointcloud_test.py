@@ -1,5 +1,6 @@
 import jax
 import jax.numpy as jp
+import numpy as np
 import paz
 import pytest
 
@@ -25,6 +26,7 @@ from paz.backend.pointcloud import (
     move_along_normals,
     pad,
     remove_outliers,
+    resize,
     sample,
     split,
     stdv,
@@ -413,14 +415,36 @@ def test_chamfer_distance_gradient_is_finite_for_coincident_points():
     assert jp.allclose(gradient, expected)
 
 
-def test_thin_keeps_every_second_point():
-    pointcloud = jp.arange(15.0).reshape(5, 3)
+def test_thin_keeps_evenly_spread_points():
+    pointcloud = jp.arange(18.0).reshape(6, 3)
     expected = jp.array([[0.0, 1.0, 2.0], [6.0, 7.0, 8.0], [12.0, 13.0, 14.0]])
     assert jp.array_equal(thin(pointcloud, 3), expected)
 
 
-def test_thin_can_return_fewer_than_size():
-    assert thin(jp.arange(5), 4).tolist() == [0, 2, 4]
+def test_thin_returns_exactly_size_entries():
+    assert thin(jp.arange(5), 4).tolist() == [0, 1, 2, 3]
+    assert thin(jp.arange(7), 3).tolist() == [0, 2, 4]
+    assert thin(np.arange(7), 3).tolist() == [0, 2, 4]
+
+
+def test_thin_has_no_integer_overflow_for_large_pointclouds():
+    thinned = thin(jp.arange(300_000), 40_960)
+    assert len(thinned) == 40_960
+    assert bool(jp.all(jp.diff(thinned) > 0))
+    assert int(thinned[-1]) == (40_959 * 300_000) // 40_960
+
+
+def test_resize_thins_a_longer_pointcloud():
+    resized, is_valid = resize(jp.arange(6.0), 3, -1.0)
+    assert resized.tolist() == [0.0, 2.0, 4.0]
+    assert is_valid.tolist() == [True, True, True]
+
+
+def test_resize_pads_a_shorter_pointcloud():
+    pointcloud = jp.array([[1.0, 2.0, 3.0]])
+    resized, is_valid = resize(pointcloud, 2, [0.0, 0.0, -1.0])
+    assert resized.tolist() == [[1.0, 2.0, 3.0], [0.0, 0.0, -1.0]]
+    assert is_valid.tolist() == [True, False]
 
 
 def test_thin_keeps_short_and_empty_inputs():

@@ -183,16 +183,40 @@ def sample(key, pointcloud, num_points):
     return pointcloud[point_args]
 
 
-def thin(pointcloud, size):
-    """Keep every n-th entry, with the smallest n that leaves at most `size`.
+def resize(pointcloud, size, fill):
+    """Fit the first axis to exactly `size` entries.
 
-        size = 3, n = 2:  [p0 p1 p2 p3 p4] -> [p0 p2 p4]
+        size = 3:  [p0 p1 p2 p3 p4 p5] -> [p0 p2 p4]    is_valid = [1 1 1]
+        size = 3:  [p0 p1]             -> [p0 p1 f]     is_valid = [1 1 0]
 
-    Unlike the random `sample`, it needs no key, keeps the order and can
-    return fewer than `size` entries.
+    A longer pointcloud is thinned with `thin` and a shorter one is padded
+    with `fill` by `pad`. One compiled program then serves pointclouds of
+    any length. Returns `(resized, is_valid)`.
     """
-    step = max(-(-len(pointcloud) // size), 1)
-    return pointcloud[::step]
+    return pad(thin(pointcloud, size), size, fill)
+
+
+def thin(pointcloud, size):
+    """Keep `size` entries spread evenly over the pointcloud.
+
+        size = 3:  [p0 p1 p2 p3 p4 p5 p6] -> [p0 p2 p4]
+
+    Unlike the random `sample`, it needs no key and keeps the order. A
+    pointcloud with `size` entries or fewer is returned whole; `resize`
+    also pads it.
+    """
+    num_points = len(pointcloud)
+    if num_points > size:
+        thinned = pointcloud[select_evenly(num_points, size)]
+    else:
+        thinned = pointcloud
+    return thinned
+
+
+def select_evenly(num_points, size):
+    # Python integers: `row * num_points` overflows int32 for large clouds
+    rows = [(row * num_points) // size for row in range(size)]
+    return jp.array(rows)
 
 
 def pad(pointcloud, size, fill):
