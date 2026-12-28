@@ -1,5 +1,6 @@
 import jax
 import jax.numpy as jp
+import numpy as np
 import paz
 import pytest
 
@@ -23,10 +24,13 @@ from paz.backend.pointcloud import (
     mean_nearest_neighbor_distance,
     merge,
     move_along_normals,
+    pad,
     remove_outliers,
+    resize,
     sample,
     split,
     stdv,
+    thin,
     to_camera_coordinates,
     to_depth,
     transform,
@@ -409,3 +413,76 @@ def test_chamfer_distance_gradient_is_finite_for_coincident_points():
     expected = jp.array([[0.0, 0.0, 0.0], [0.0, -1.0, 0.0]])
     assert jp.isclose(chamfer_distance(points_a, points_b), 0.5)
     assert jp.allclose(gradient, expected)
+
+
+def test_thin_keeps_evenly_spread_points():
+    pointcloud = jp.arange(18.0).reshape(6, 3)
+    expected = jp.array([[0.0, 1.0, 2.0], [6.0, 7.0, 8.0], [12.0, 13.0, 14.0]])
+    assert jp.array_equal(thin(pointcloud, 3), expected)
+
+
+def test_thin_returns_exactly_size_entries():
+    assert thin(jp.arange(5), 4).tolist() == [0, 1, 2, 3]
+    assert thin(jp.arange(7), 3).tolist() == [0, 2, 4]
+    assert thin(np.arange(7), 3).tolist() == [0, 2, 4]
+
+
+def test_thin_has_no_integer_overflow_for_large_pointclouds():
+    thinned = thin(jp.arange(300_000), 40_960)
+    assert len(thinned) == 40_960
+    assert bool(jp.all(jp.diff(thinned) > 0))
+    assert int(thinned[-1]) == (40_959 * 300_000) // 40_960
+
+
+def test_resize_thins_a_longer_pointcloud():
+    resized, is_valid = resize(jp.arange(6.0), 3, -1.0)
+    assert resized.tolist() == [0.0, 2.0, 4.0]
+    assert is_valid.tolist() == [True, True, True]
+
+
+def test_resize_pads_a_shorter_pointcloud():
+    pointcloud = jp.array([[1.0, 2.0, 3.0]])
+    resized, is_valid = resize(pointcloud, 2, [0.0, 0.0, -1.0])
+    assert resized.tolist() == [[1.0, 2.0, 3.0], [0.0, 0.0, -1.0]]
+    assert is_valid.tolist() == [True, False]
+
+
+def test_thin_keeps_short_and_empty_inputs():
+    assert thin(jp.arange(3), 3).tolist() == [0, 1, 2]
+    assert thin(jp.arange(3), 10).tolist() == [0, 1, 2]
+    assert thin(jp.zeros((0, 3)), 10).shape == (0, 3)
+
+
+def test_pad_fills_points_with_one_entry():
+    pointcloud = jp.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+    padded, is_valid = pad(pointcloud, 3, [0.0, 0.0, -1.0])
+    expected = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [0.0, 0.0, -1.0]]
+    assert padded.tolist() == expected
+    assert is_valid.tolist() == [True, True, False]
+
+
+def test_pad_casts_fill_to_boolean():
+    padded, is_valid = pad(jp.array([True, False]), 4, 0.0)
+    assert padded.dtype == bool
+    assert padded.tolist() == [True, False, False, False]
+    assert is_valid.tolist() == [True, True, False, False]
+
+
+def test_pad_truncates_fractional_fill_for_integers():
+    padded, _ = pad(jp.array([3, 4]), 3, 1.5)
+    assert padded.dtype == jp.int32
+    assert padded.tolist() == [3, 4, 1]
+
+
+def test_pad_full_and_empty_pointclouds():
+    full, full_is_valid = pad(jp.array([1.0, 2.0]), 2, 9.0)
+    empty, empty_is_valid = pad(jp.zeros((0, 3)), 2, 9.0)
+    assert full.tolist() == [1.0, 2.0]
+    assert full_is_valid.tolist() == [True, True]
+    assert empty.tolist() == [[9.0, 9.0, 9.0], [9.0, 9.0, 9.0]]
+    assert empty_is_valid.tolist() == [False, False]
+
+
+def test_pad_rejects_more_points_than_size():
+    with pytest.raises(ValueError, match="3 values do not fit in size 2"):
+        pad(jp.zeros((3, 3)), 2, 0.0)

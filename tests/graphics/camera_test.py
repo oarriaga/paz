@@ -1,5 +1,6 @@
 import jax
 import jax.numpy as jp
+import numpy as np
 import paz
 from paz.graphics import camera
 from pytest import approx
@@ -73,9 +74,40 @@ def test_build_pixel_rays_shift_follows_principal_point():
 
 def test_build_pixel_rays_agree_with_pointcloud_from_depth():
     intrinsics = build_calibrated_intrinsics()
-    flip = jp.array([1.0, -1.0, -1.0])
     points = paz.pointcloud.from_depth(jp.full((4, 6), 2.5), intrinsics)
     pixels = camera.build_pixel_grid(4, 6)
     with jax.default_matmul_precision("highest"):
         _, directions = camera.build_pixel_rays(intrinsics, pixels, jp.eye(4))
-    assert jp.allclose(jp.cross(points * flip, directions), 0.0, atol=1e-6)
+    points = camera.from_opencv(points)
+    assert jp.allclose(jp.cross(points, directions), 0.0, atol=1e-6)
+
+
+def test_from_opencv_point_lies_on_its_pixel_ray():
+    intrinsics = build_calibrated_intrinsics()
+    depth = jp.arange(1.0, 25.0).reshape(4, 6)
+    points = camera.from_opencv(paz.pointcloud.from_depth(depth, intrinsics))
+    with jax.default_matmul_precision("highest"):
+        _, directions = camera.build_rays((4, 6), intrinsics)
+    distances = jp.linalg.norm(points, axis=-1, keepdims=True)
+    assert jp.allclose(points, distances * directions, atol=1e-5)
+
+
+def test_from_opencv_flips_y_and_z():
+    points = np.array([[1.0, 2.0, 3.0], [-4.0, 5.0, -6.0]], np.float32)
+    expected = [[1.0, -2.0, -3.0], [-4.0, -5.0, 6.0]]
+    assert np.array_equal(camera.from_opencv(points), expected)
+    assert np.array_equal(jax.jit(camera.from_opencv)(points), expected)
+    assert np.array_equal(camera.from_opencv(points[0]), expected[0])
+
+
+def test_from_opencv_keeps_array_type():
+    points = np.ones((2, 3), np.float32)
+    assert isinstance(camera.from_opencv(points), np.ndarray)
+    assert isinstance(camera.from_opencv(jp.asarray(points)), jax.Array)
+
+
+def test_to_opencv_inverts_from_opencv():
+    points = jp.array([[0.1, -0.2, 0.3], [7.0, 0.0, -1.5]])
+    expected = jp.array([[0.1, 0.2, -0.3], [7.0, 0.0, 1.5]])
+    assert jp.array_equal(camera.to_opencv(points), expected)
+    assert jp.array_equal(camera.to_opencv(camera.from_opencv(points)), points)

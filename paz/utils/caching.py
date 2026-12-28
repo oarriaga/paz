@@ -8,6 +8,7 @@ import tempfile
 import warnings
 import functools
 import importlib.metadata
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import jax
@@ -299,3 +300,34 @@ def clear_cache(cache_dir=CACHE_DIR):
     for pattern in ("*.program", "*.partial"):
         for path in directory.glob(pattern):
             path.unlink(missing_ok=True)
+
+
+def precompile(function, arguments, kwargs):
+    """Compiles a jitted `function` for several argument sets at once.
+
+    Args:
+        function: function wrapped by `jax.jit` or `paz.cache`.
+        arguments: list of tuples with the positional arguments of a call.
+        kwargs: dictionary of keyword arguments shared by every call.
+
+    Returns:
+        List with one compiled program for each tuple in `arguments`.
+
+    The programs can be called directly. In the same process, a later call
+    of `function` reuses its program from JAX's in-memory cache instead of
+    compiling again. For that the call needs arguments of the same shapes
+    and dtypes, passed the same way: those of `kwargs` by keyword. JAX also
+    writes the programs to its on-disk cache when one is configured
+    (`jax_compilation_cache_dir`), under its usual size and time limits.
+    """
+
+    def compile_program(lowered):
+        return lowered.compile()
+
+    # lowering traces Python code, which holds Python's lock, so threads
+    # would not speed it up; XLA releases the lock while it compiles
+    lowered = [function.lower(*args, **kwargs) for args in arguments]
+    # more threads than cores only add compiler memory
+    num_threads = min(len(lowered), os.cpu_count() or 1)
+    with ThreadPoolExecutor(max(num_threads, 1)) as pool:
+        return list(pool.map(compile_program, lowered))

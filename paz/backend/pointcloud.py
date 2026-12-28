@@ -183,6 +183,65 @@ def sample(key, pointcloud, num_points):
     return pointcloud[point_args]
 
 
+def resize(pointcloud, size, fill):
+    """Fit the first axis to exactly `size` entries.
+
+        size = 3:  [p0 p1 p2 p3 p4 p5] -> [p0 p2 p4]    is_valid = [1 1 1]
+        size = 3:  [p0 p1]             -> [p0 p1 f]     is_valid = [1 1 0]
+
+    A longer pointcloud is thinned with `thin` and a shorter one is padded
+    with `fill` by `pad`. One compiled program then serves pointclouds of
+    any length. Returns `(resized, is_valid)`.
+    """
+    return pad(thin(pointcloud, size), size, fill)
+
+
+def thin(pointcloud, size):
+    """Keep `size` entries spread evenly over the pointcloud.
+
+        size = 3:  [p0 p1 p2 p3 p4 p5 p6] -> [p0 p2 p4]
+
+    Unlike the random `sample`, it needs no key and keeps the order. A
+    pointcloud with `size` entries or fewer is returned whole; `resize`
+    also pads it.
+    """
+    num_points = len(pointcloud)
+    if num_points > size:
+        thinned = pointcloud[select_evenly(num_points, size)]
+    else:
+        thinned = pointcloud
+    return thinned
+
+
+def select_evenly(num_points, size):
+    # Python integers: `row * num_points` overflows int32 for large clouds
+    rows = [(row * num_points) // size for row in range(size)]
+    return jp.array(rows)
+
+
+def pad(pointcloud, size, fill):
+    """Pad the first axis to `size` with `fill`.
+
+        size = 5:  [p0 p1 p2] -> [p0 p1 p2 f f]
+                     is_valid =  [ 1  1  1 0 0]
+
+    One compiled program then serves pointclouds of any length up to `size`.
+    Call it before that program: inside `jax.jit` it compiles once per
+    input length. `fill` is a scalar or one entry, cast to the dtype of
+    `pointcloud`: 0.5 becomes 0 in an integer array. Returns
+    `(padded, is_valid)`, and raises `ValueError` when there are more than
+    `size` entries.
+    """
+    num_points = len(pointcloud)
+    if num_points > size:
+        raise ValueError(f"{num_points} values do not fit in size {size}")
+    pointcloud = jp.asarray(pointcloud)
+    fill_shape = (size - num_points, *pointcloud.shape[1:])
+    filling = jp.broadcast_to(jp.asarray(fill, pointcloud.dtype), fill_shape)
+    is_valid = jp.arange(size) < num_points
+    return jp.concatenate([pointcloud, filling]), is_valid
+
+
 def to_camera_coordinates(pointcloud, camera_intrinsics):
     x, y, z = split(pointcloud)
     fx = camera_intrinsics[0, 0]
