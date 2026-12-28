@@ -88,13 +88,12 @@ def test_marginalize_log_prob_matches_analytic():
     theta = make_theta_inverse_samples(
         mu0_value, mu1_value, sigma_value, p_value
     )
-    prior_state = pgm_marg.prior.log_prob_inverse(theta)
-    likelihood_state = pgm_marg.likelihood.log_prob_inverse(theta, data)
-    log_prob_sum = prior_state.log_prob_sum + likelihood_state.log_prob_sum
+    log_prior = pgm_marg.prior.log_prob_inverse(theta)
+    log_likelihood = pgm_marg.likelihood.log_prob_inverse(theta, data)
     expected = compute_analytic_log_marginal(
         mu0_value, mu1_value, sigma_value, p_value, y_value
     )
-    assert jp.allclose(log_prob_sum, expected)
+    assert jp.allclose(log_prior + log_likelihood, expected)
 
 
 def test_recover_discrete_posterior_matches_analytic():
@@ -183,16 +182,16 @@ def test_marginalize_joint_log_prob_matches_analytic():
 def test_marginalize_forward_prior_log_prob_excludes_jacobian():
     beta = paz.distributions.Beta(2.0, 2.0)
     prior = marginalize(build_bijected_model(beta), ["z"]).prior
-    log_prob_sum = prior.log_prob({"p": jp.array(0.3)}).log_prob_sum
-    assert jp.allclose(log_prob_sum, beta.log_prob(0.3))
+    log_prob = prior.log_prob({"p": jp.array(0.3)})
+    assert jp.allclose(log_prob, beta.log_prob(0.3))
 
 
 def test_marginalize_without_prior_mass_is_not_nan():
     pgm, data = build_scalar_mixture_model(0.0, 2.0, 1.0, 0.3, 1.5)
     pgm_marg = marginalize(pgm, ["z"])
     theta = make_theta_inverse_samples(0.0, 2.0, 1.0, 0.5)
-    likelihood_state = pgm_marg.likelihood.log_prob_inverse(theta, data)
-    assert jp.isfinite(likelihood_state.log_prob_sum)
+    log_likelihood = pgm_marg.likelihood.log_prob_inverse(theta, data)
+    assert jp.isfinite(log_likelihood)
     assert jp.isneginf(pgm_marg.log_prob_inverse(theta, data))
 
 
@@ -200,9 +199,9 @@ def test_marginalize_keeps_prior_of_remaining_latents():
     beta = paz.distributions.Beta(2.0, 2.0)
     pgm = build_bijected_model(beta)
     samples = {"p": jp.array(0.4)}
-    state = marginalize(pgm, ["z"]).prior.log_prob_inverse(samples)
-    expected = pgm.inputs[0].log_prob_inverse(samples["p"]).log_prob_sum
-    assert jp.allclose(state.log_prob_sum, expected)
+    log_prob = marginalize(pgm, ["z"]).prior.log_prob_inverse(samples)
+    expected = pgm.inputs[0].log_prob_inverse(samples["p"])
+    assert jp.allclose(log_prob, expected)
 
 
 def test_marginalize_samples_without_discrete_node():

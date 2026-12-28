@@ -101,5 +101,5 @@ if __name__ == "__main__":
     sample = model.sample_inverse(sample_key, num_samples=1)
     log_prob = model.likelihood.log_prob_inverse(sample, data)
     loaded_log_prob = loaded.likelihood.log_prob_inverse(sample, data)
-    print("log_prob:", float(log_prob.log_prob_sum))
-    print("log_prob (loaded):", float(loaded_log_prob.log_prob_sum))
+    print("log_prob:", float(log_prob))
+    print("log_prob (loaded):", float(loaded_log_prob))

@@ -15,8 +15,8 @@ def test_save_load_prior_roundtrip(tmp_path):
     paz.inference.save(prior, path)
     loaded = paz.inference.load(path)
     value = jp.array(0.1)
-    log_prob = prior.log_prob(value).log_prob_sum
-    log_prob_loaded = loaded.log_prob(value).log_prob_sum
+    log_prob = prior.log_prob(value)
+    log_prob_loaded = loaded.log_prob(value)
     assert jp.allclose(log_prob, log_prob_loaded)
 
 
@@ -31,8 +31,8 @@ def test_load_ignores_unknown_manifest_keys(tmp_path):
     manifest_path.write_text(json.dumps(manifest))
     loaded = paz.inference.load(path)
     value = jp.array(0.1)
-    log_prob = prior.log_prob(value).log_prob_sum
-    assert jp.allclose(log_prob, loaded.log_prob(value).log_prob_sum)
+    log_prob = prior.log_prob(value)
+    assert jp.allclose(log_prob, loaded.log_prob(value))
 
 
 def test_infer_format_from_manifest(tmp_path):

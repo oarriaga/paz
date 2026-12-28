@@ -3,7 +3,20 @@ from collections import namedtuple
 from paz.backend import distributions
 
 Distribution = distributions.Distribution
-NodeState = namedtuple("NodeState", ["sample", "log_prob", "log_prob_sum"])
+Trace = namedtuple("Trace", ["sample", "log_probs", "log_prob"])
+Trace.__doc__ = """Record of sampled values and their log probabilities.
+
+"Trace" is the probabilistic-programming word for this record. It is
+unrelated to the tracing JAX does when it transforms a function.
+
+# Fields
+- `sample`: Namedtuple with the forward sample of each variable.
+- `log_probs`: Log probability of each element for a variable, or
+  dictionary with the log probability of each node for a model, its
+  prior and its likelihood.
+- `log_prob`: Total of `log_probs`, the number that `log_prob` or
+  `log_prob_inverse` returns.
+"""
 Variable = namedtuple(
     "Variable",
     [
@@ -18,8 +31,10 @@ Variable = namedtuple(
         "bijector",
         "fit",
         "fit_bijector",
+        "trace",
+        "trace_inverse",
     ],
-    defaults=[None] * 11,
+    defaults=[None] * 13,
 )
 PGM = namedtuple(
     "PGM",
@@ -42,9 +57,13 @@ PGM = namedtuple(
         "inference_defaults",
         "log_prob",
         "log_prob_inverse",
+        "trace",
+        "trace_inverse",
     ],
-    defaults=[None] * 18,
+    defaults=[None] * 20,
 )
+# A fitted density scores all variables jointly, so it has no log probability
+# per node and its `trace` fields are None. The prior of a model has them.
 Density = namedtuple(
     "Density",
     [
@@ -56,11 +75,22 @@ Density = namedtuple(
         "prob_inverse",
         "latent_space",
         "metadata",
+        "trace",
+        "trace_inverse",
     ],
+    defaults=[None] * 2,
 )
 Likelihood = namedtuple(
     "Likelihood",
-    ["log_prob", "log_prob_inverse", "latent_space", "metadata"],
+    [
+        "log_prob",
+        "log_prob_inverse",
+        "latent_space",
+        "metadata",
+        "trace",
+        "trace_inverse",
+    ],
+    defaults=[None] * 2,
 )
 DiscretePosterior = namedtuple(
     "DiscretePosterior",

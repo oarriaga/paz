@@ -3,8 +3,9 @@ import jax.numpy as jp
 from paz.backend import bijectors
 from paz.inference.bijector_fitting import fit_bijector as fit_bijector_module
 from paz.inference.naming import build_prior_name
-from paz.inference.types import Distribution, NodeState, SampleType, Variable
-from paz.inference.utils import compute_inverse_state, squeeze_pytree
+from paz.inference.types import Distribution, SampleType, Trace, Variable
+from paz.inference.utils import build_log_prob, compute_inverse_trace
+from paz.inference.utils import squeeze_pytree
 
 
 def Prior(distribution, bijector=None, name=None):
@@ -17,8 +18,11 @@ def Prior(distribution, bijector=None, name=None):
     - `name`: String or `None`. `None` builds a name from `distribution`.
 
     # Returns
-    `Variable` with `sample(key, num_samples=1)`, `log_prob` and their
-    inverse-space versions `sample_inverse` and `log_prob_inverse`.
+    `Variable` with `sample(key, num_samples=1)`, `log_prob`, `trace` and
+    their inverse-space versions `sample_inverse`, `log_prob_inverse` and
+    `trace_inverse`. `log_prob` returns the total log probability, a
+    scalar; `trace` returns a `Trace` with the named forward sample, the
+    log probability of each element and their total.
     """
     if not isinstance(distribution, Distribution):
         raise ValueError("Invalid distribution type")
@@ -27,14 +31,13 @@ def Prior(distribution, bijector=None, name=None):
     Sample = SampleType([node_name])
     bijector = bijectors.Identity() if bijector is None else bijector
 
-    def log_prob(forward_sample):
-        log_prob = distribution.log_prob(forward_sample)
-        log_prob_sum = log_prob.sum()
-        return NodeState(Sample(forward_sample), log_prob, log_prob_sum)
+    def trace(forward_sample):
+        log_probs = distribution.log_prob(forward_sample)
+        return Trace(Sample(forward_sample), log_probs, log_probs.sum())
 
-    def log_prob_inverse(inverse_sample):
+    def trace_inverse(inverse_sample):
         args = (Sample, distribution, bijector, inverse_sample)
-        return compute_inverse_state(*args)
+        return compute_inverse_trace(*args)
 
     def sample_inverse(key, num_samples=1):
         forward_sample = distribution.sample(num_samples, seed=key)
@@ -74,8 +77,8 @@ def Prior(distribution, bijector=None, name=None):
         return (new_prior, losses) if return_losses else new_prior
 
     return Variable(
-        log_prob,
-        log_prob_inverse,
+        build_log_prob(trace),
+        build_log_prob(trace_inverse),
         sample,
         sample_inverse,
         node_name,
@@ -85,4 +88,6 @@ def Prior(distribution, bijector=None, name=None):
         bijector,
         fit=fit_bijector,
         fit_bijector=fit_bijector,
+        trace=trace,
+        trace_inverse=trace_inverse,
     )

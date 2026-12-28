@@ -2,8 +2,8 @@ import jax.numpy as jp
 
 from paz.backend import bijectors
 from paz.inference.naming import build_latent_name
-from paz.inference.types import NodeState, SampleType, Variable
-from paz.inference.utils import compute_inverse_state
+from paz.inference.types import SampleType, Trace, Variable
+from paz.inference.utils import build_log_prob, compute_inverse_trace
 
 
 def Latent(distribution_fn, bijector=None, name=None):
@@ -17,7 +17,10 @@ def Latent(distribution_fn, bijector=None, name=None):
       `distribution_fn`.
 
     # Returns
-    Function that takes the parent variables and returns a `Variable`.
+    Function that takes the parent variables and returns a `Variable`. Its
+    `log_prob` and `log_prob_inverse` return the total log probability, a
+    scalar; its `trace` and `trace_inverse` take the same arguments and
+    return a `Trace`.
     """
     if not callable(distribution_fn):
         raise ValueError(f"Input {distribution_fn} must be a callable")
@@ -26,16 +29,15 @@ def Latent(distribution_fn, bijector=None, name=None):
     Sample = SampleType([node_name])
     bijector = bijectors.Identity() if bijector is None else bijector
 
-    def log_prob(forward_sample, *args):
+    def trace(forward_sample, *args):
         distribution = distribution_fn(*args)
-        log_prob = distribution.log_prob(forward_sample)
-        log_prob_sum = log_prob.sum()
-        return NodeState(Sample(forward_sample), log_prob, log_prob_sum)
+        log_probs = distribution.log_prob(forward_sample)
+        return Trace(Sample(forward_sample), log_probs, log_probs.sum())
 
-    def log_prob_inverse(inverse_sample, *args):
+    def trace_inverse(inverse_sample, *args):
         distribution = distribution_fn(*args)
-        state_args = (Sample, distribution, bijector, inverse_sample)
-        return compute_inverse_state(*state_args)
+        trace_args = (Sample, distribution, bijector, inverse_sample)
+        return compute_inverse_trace(*trace_args)
 
     def sample_inverse(key, num_samples, *args):
         distribution = distribution_fn(*args)
@@ -53,8 +55,8 @@ def Latent(distribution_fn, bijector=None, name=None):
     def call(*args):
         edges = list(args)
         return Variable(
-            log_prob,
-            log_prob_inverse,
+            build_log_prob(trace),
+            build_log_prob(trace_inverse),
             sample,
             sample_inverse,
             node_name,
@@ -62,6 +64,8 @@ def Latent(distribution_fn, bijector=None, name=None):
             None,
             distribution_fn,
             bijector,
+            trace=trace,
+            trace_inverse=trace_inverse,
         )
 
     return call

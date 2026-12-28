@@ -1,4 +1,4 @@
-from paz.inference.types import Density, Likelihood
+from paz.inference.types import Density, Likelihood, Trace
 from paz.inference.posterior import MCMCPosterior
 from paz.inference.tuner import AdaptiveStepTuner
 from paz.inference.tuner import AdaptiveDiagonalTuner
