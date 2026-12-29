@@ -253,6 +253,26 @@ def take_pixels(images, column, row):
     return ops.take_along_axis(pixels, indices, axis=1)
 
 
+def read_pixels(image, pixels):
+    """Reads the values of one image at whole pixels.
+
+        pixels = [[u0, v0], [u1, v1]]  ->  [image[v0, u0], image[v1, u1]]
+
+    Unlike `take_pixels` it takes one image without a batch axis, keeps its
+    dtype and does not clamp the pixels to the image.
+
+    # Arguments
+    - `image`: Array of shape `(H, W)` or `(H, W, num_channels)`.
+    - `pixels`: Integer array of shape `(num_pixels, 2)` with the column
+      `u` and the row `v` of each pixel.
+
+    # Returns
+    Array of shape `(num_pixels,)` or `(num_pixels, num_channels)`.
+    """
+    columns, rows = pixels[:, 0], pixels[:, 1]
+    return image[rows, columns]
+
+
 def resize_opencv(image: jax.Array, size: tuple[int, int]) -> jax.Array:
     # TODO change to split size into H, W
     data = jax.ShapeDtypeStruct((size[0], size[1], image.shape[2]), image.dtype)

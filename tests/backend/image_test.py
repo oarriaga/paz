@@ -283,3 +283,17 @@ def test_affine_transform_translation_gradient_matches_finite_difference():
     finite_difference = (forward - backward) / 2e-2
     assert jp.all(gradient != 0.0)
     assert jp.allclose(gradient, finite_difference, atol=1e-2)
+
+
+def test_read_pixels_reads_rows_and_columns():
+    image = jp.arange(12.0).reshape(3, 4)
+    pixels = jp.array([[0, 0], [3, 0], [1, 2]])
+    assert paz.image.read_pixels(image, pixels).tolist() == [0.0, 3.0, 9.0]
+
+
+def test_read_pixels_keeps_channels_and_dtype():
+    image = jp.arange(24).reshape(2, 4, 3) % 2 == 0
+    values = paz.image.read_pixels(image, jp.array([[3, 1], [0, 0]]))
+    assert values.dtype == bool
+    assert values.shape == (2, 3)
+    assert jp.array_equal(values, jp.stack([image[1, 3], image[0, 0]]))
