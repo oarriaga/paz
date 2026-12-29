@@ -381,39 +381,32 @@ def scale(boxes, scale_W, scale_H):
     return to_corner_form(boxes)
 
 
-def grow(boxes, fraction):
-    """Grows boxes by a fraction of their size on every side.
+def grow(boxes, left, top, right, bottom):
+    """Grows each side of the boxes by a fraction of their size.
 
-        fraction = 0.5:    +-----------+
-                           |   +---+   |    half a width more on the left
-                           |   |box|   |    and on the right, half a height
-                           |   +---+   |    more above and below
-                           +-----------+
+        left = 0.5, right = 0.25:    +-----------+------+
+                                     |     +----------+ |    half a width
+                                     |     |   box    | |    more on the
+                                     |     +----------+ |    left, a quarter
+                                     +-----------+------+    on the right
 
     # Arguments
     - `boxes`: Array of shape `(num_boxes, 4)` in corner form
       `[x_min, y_min, x_max, y_max]`.
-    - `fraction`: Share of the width added on each side, and of the height
-      added above and below. A negative value shrinks the boxes.
+    - `left`, `right`: Shares of the width added on the left and on the
+      right.
+    - `top`, `bottom`: Shares of the height added at `y_min` and at `y_max`.
+
+    A negative share moves that side inward.
 
     # Returns
     Array of shape `(num_boxes, 4)` in corner form.
     """
-    factor = 1.0 + (2.0 * fraction)
-    return scale(boxes, factor, factor)
-
-
-def to_integers(boxes):
-    """Truncates box coordinates to whole pixels.
-
-    # Arguments
-    - `boxes`: Array of shape `(num_boxes, 4)`.
-
-    # Returns
-    Array of shape `(num_boxes, 4)` and dtype `int32`, each coordinate
-    rounded toward zero.
-    """
-    return jp.asarray(boxes).astype(jp.int32)
+    x_min, y_min, x_max, y_max = split(boxes)
+    W, H = x_max - x_min, y_max - y_min
+    x_min, x_max = x_min - (left * W), x_max + (right * W)
+    y_min, y_max = y_min - (top * H), y_max + (bottom * H)
+    return merge(x_min, y_min, x_max, y_max)
 
 
 def translate(boxes, x_offset, y_offset):

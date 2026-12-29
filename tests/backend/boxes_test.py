@@ -252,19 +252,17 @@ def test_sample_negatives_picks_from_all_trials():
 
 def test_grow_adds_a_fraction_of_the_size_on_every_side():
     boxes = jp.array([[10.0, 20.0, 30.0, 60.0]])
-    grown = paz.boxes.grow(boxes, 0.5)
+    grown = paz.boxes.grow(boxes, 0.5, 0.5, 0.5, 0.5)
     assert jp.allclose(grown, jp.array([[0.0, 0.0, 40.0, 80.0]]))
 
 
-def test_grow_by_zero_keeps_boxes_and_negative_shrinks_them():
+def test_grow_takes_a_fraction_for_each_side():
+    boxes = jp.array([[10.0, 20.0, 30.0, 60.0], [0.0, 0.0, 4.0, 2.0]])
+    grown = paz.boxes.grow(boxes, 0.5, 0.25, 0.0, -0.25)
+    expected = jp.array([[0.0, 10.0, 30.0, 50.0], [-2.0, -0.5, 4.0, 1.5]])
+    assert jp.allclose(grown, expected)
+
+
+def test_grow_by_zero_keeps_boxes():
     boxes = jp.array([[10.0, 20.0, 30.0, 60.0]])
-    assert jp.allclose(paz.boxes.grow(boxes, 0.0), boxes)
-    shrunk = paz.boxes.grow(boxes, -0.25)
-    assert jp.allclose(shrunk, jp.array([[15.0, 30.0, 25.0, 50.0]]))
-
-
-def test_to_integers_truncates_toward_zero():
-    boxes = jp.array([[0.9, 1.5, 9.99, -0.5]])
-    integers = paz.boxes.to_integers(boxes)
-    assert integers.dtype == jp.int32
-    assert integers.tolist() == [[0, 1, 9, 0]]
+    assert jp.allclose(paz.boxes.grow(boxes, 0.0, 0.0, 0.0, 0.0), boxes)
