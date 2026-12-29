@@ -204,13 +204,24 @@ def interpolate_pixels(images, column, row):
     Each neighbor contributes in proportion to how close it is, and neighbors
     that fall outside the image contribute nothing.
     """
+
+    def take_pixels(column, row):
+        # Clamped, so a neighbor outside the image still reads a pixel;
+        # its weight is zero. `keras.ops` keeps it traceable in models.
+        height, width = images.shape[1], images.shape[2]
+        columns = ops.cast(ops.clip(column, 0, width - 1), "int32")
+        rows = ops.cast(ops.clip(row, 0, height - 1), "int32")
+        indices = ops.expand_dims(rows * width + columns, axis=-1)
+        pixels = ops.reshape(images, (-1, height * width, images.shape[-1]))
+        return ops.take_along_axis(pixels, indices, axis=1)
+
     left, top = ops.floor(column), ops.floor(row)
     neighbors = build_neighbors(left, top)
     weights = compute_neighbor_weights(column - left, row - top)
     sampled = 0.0
     for neighbor, weight in zip(neighbors, weights):
         inside = compute_inside_mask(images, *neighbor)
-        pixels = take_pixels(images, *neighbor)
+        pixels = take_pixels(*neighbor)
         sampled = sampled + pixels * ops.expand_dims(weight * inside, -1)
     return sampled
 
@@ -243,14 +254,23 @@ def compute_inside_mask(images, column, row):
     return ops.cast(ops.logical_and(inside_column, inside_row), images.dtype)
 
 
-def take_pixels(images, column, row):
-    """Reads the pixel at each whole column and row, clamped to the image."""
-    height, width = images.shape[1], images.shape[2]
-    columns = ops.cast(ops.clip(column, 0, width - 1), "int32")
-    rows = ops.cast(ops.clip(row, 0, height - 1), "int32")
-    indices = ops.expand_dims(rows * width + columns, axis=-1)
-    pixels = ops.reshape(images, (-1, height * width, images.shape[-1]))
-    return ops.take_along_axis(pixels, indices, axis=1)
+def read_pixels(image, pixels):
+    """Reads the values of one image at whole pixels.
+
+        pixels = [[u0, v0], [u1, v1]]  ->  [image[v0, u0], image[v1, u1]]
+
+    The image keeps its dtype, and the pixels are not clamped to the image.
+
+    # Arguments
+    - `image`: Array of shape `(H, W)` or `(H, W, num_channels)`.
+    - `pixels`: Integer array of shape `(num_pixels, 2)` with the column
+      `u` and the row `v` of each pixel.
+
+    # Returns
+    Array of shape `(num_pixels,)` or `(num_pixels, num_channels)`.
+    """
+    columns, rows = pixels[:, 0], pixels[:, 1]
+    return image[rows, columns]
 
 
 def resize_opencv(image: jax.Array, size: tuple[int, int]) -> jax.Array:

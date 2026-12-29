@@ -381,6 +381,34 @@ def scale(boxes, scale_W, scale_H):
     return to_corner_form(boxes)
 
 
+def grow(boxes, left, top, right, bottom):
+    """Grows each side of the boxes by a fraction of their size.
+
+        left = 0.5, right = 0.25:    +-----------+------+
+                                     |     +----------+ |    half a width
+                                     |     |   box    | |    more on the
+                                     |     +----------+ |    left, a quarter
+                                     +-----------+------+    on the right
+
+    # Arguments
+    - `boxes`: Array of shape `(num_boxes, 4)` in corner form
+      `[x_min, y_min, x_max, y_max]`.
+    - `left`, `right`: Shares of the width added on the left and on the
+      right.
+    - `top`, `bottom`: Shares of the height added at `y_min` and at `y_max`.
+
+    A negative share moves that side inward.
+
+    # Returns
+    Array of shape `(num_boxes, 4)` in corner form.
+    """
+    x_min, y_min, x_max, y_max = split(boxes)
+    W, H = x_max - x_min, y_max - y_min
+    x_min, x_max = x_min - (left * W), x_max + (right * W)
+    y_min, y_max = y_min - (top * H), y_max + (bottom * H)
+    return merge(x_min, y_min, x_max, y_max)
+
+
 def translate(boxes, x_offset, y_offset):
     """Translates the center of a bounding box (xywh format)."""
     x_center, y_center, W, H = split(xyxy_to_xywh(boxes))

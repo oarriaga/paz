@@ -248,3 +248,21 @@ def test_sample_negatives_picks_from_all_trials():
     expected = trials[jp.argsort(mean_IOUs)[:20]]
     assert negatives.shape == (20, 4)
     assert np.array_equal(negatives, expected)
+
+
+def test_grow_adds_a_fraction_of_the_size_on_every_side():
+    boxes = jp.array([[10.0, 20.0, 30.0, 60.0]])
+    grown = paz.boxes.grow(boxes, 0.5, 0.5, 0.5, 0.5)
+    assert jp.allclose(grown, jp.array([[0.0, 0.0, 40.0, 80.0]]))
+
+
+def test_grow_takes_a_fraction_for_each_side():
+    boxes = jp.array([[10.0, 20.0, 30.0, 60.0], [0.0, 0.0, 4.0, 2.0]])
+    grown = paz.boxes.grow(boxes, 0.5, 0.25, 0.0, -0.25)
+    expected = jp.array([[0.0, 10.0, 30.0, 50.0], [-2.0, -0.5, 4.0, 1.5]])
+    assert jp.allclose(grown, expected)
+
+
+def test_grow_by_zero_keeps_boxes():
+    boxes = jp.array([[10.0, 20.0, 30.0, 60.0]])
+    assert jp.allclose(paz.boxes.grow(boxes, 0.0, 0.0, 0.0, 0.0), boxes)
