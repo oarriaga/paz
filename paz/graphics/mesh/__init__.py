@@ -1,7 +1,6 @@
 from paz.graphics.types import Mesh
 from .intersect import (
     EPSILON,
-    compute_f,
     intersect_mesh,
     intersect_triangles,
     intersect_canonical_mesh,

@@ -11,15 +11,6 @@ from .geometry import build_edges, extract_points
 EPSILON = 1e-8
 
 
-def compute_f(edges_AC, edges_AB, ray_directions):
-    directions_cross_edges_AC = jp.cross(ray_directions, edges_AC)
-    determinants = paz.algebra.dot(edges_AB, directions_cross_edges_AC)
-    valid = jp.abs(determinants) > EPSILON
-    safe_determinants = jp.where(valid, determinants, 1.0)
-    f = jp.where(valid, 1.0 / safe_determinants, 0.0)
-    return f, directions_cross_edges_AC
-
-
 def intersect_canonical_mesh(vertices, faces, ray_origins, ray_directions):
     edges = build_edges(vertices, faces)
     depth, u, v = intersect_edges(*edges, ray_origins, ray_directions)
@@ -29,13 +20,54 @@ def intersect_canonical_mesh(vertices, faces, ray_origins, ray_directions):
 
 
 def intersect_edges(edges_AC, edges_AB, points_A, ray_origins, ray_directions):
-    f, directions_cross_edges_AC = compute_f(edges_AC, edges_AB, ray_directions)
-    points_1_to_origin = ray_origins - points_A
-    u = f * paz.algebra.dot(points_1_to_origin, directions_cross_edges_AC)
-    origins_cross_edge_1 = jp.cross(points_1_to_origin, edges_AB)
-    v = f * paz.algebra.dot(ray_directions, origins_cross_edge_1)
-    depth = f * paz.algebra.dot(edges_AC, origins_cross_edge_1)
+    # Vectors stay as separate x, y and z arrays. Stacked, each cross
+    # product is an array of faces x rays x 3 that the next dot product
+    # sums away, and the compiler does not reliably skip building it.
+    edges_AC = split_components(edges_AC)
+    edges_AB = split_components(edges_AB)
+    directions = split_components(ray_directions)
+    origins = split_components(ray_origins)
+    points_A = split_components(points_A)
+    A_to_origins = subtract_components(origins, points_A)
+    directions_cross_AC = cross_components(directions, edges_AC)
+    origins_cross_AB = cross_components(A_to_origins, edges_AB)
+    f = invert_determinants(dot_components(edges_AB, directions_cross_AC))
+    u = f * dot_components(A_to_origins, directions_cross_AC)
+    v = f * dot_components(directions, origins_cross_AB)
+    depth = f * dot_components(edges_AC, origins_cross_AB)
     return depth, u, v
+
+
+def split_components(vectors):
+    x, y, z = vectors[..., 0], vectors[..., 1], vectors[..., 2]
+    return x, y, z
+
+
+def subtract_components(vectors_A, vectors_B):
+    x_A, y_A, z_A = vectors_A
+    x_B, y_B, z_B = vectors_B
+    return x_A - x_B, y_A - y_B, z_A - z_B
+
+
+def cross_components(vectors_A, vectors_B):
+    x_A, y_A, z_A = vectors_A
+    x_B, y_B, z_B = vectors_B
+    x = (y_A * z_B) - (z_A * y_B)
+    y = (z_A * x_B) - (x_A * z_B)
+    z = (x_A * y_B) - (y_A * x_B)
+    return x, y, z
+
+
+def dot_components(vectors_A, vectors_B):
+    x_A, y_A, z_A = vectors_A
+    x_B, y_B, z_B = vectors_B
+    return (x_A * x_B) + (y_A * y_B) + (z_A * z_B)
+
+
+def invert_determinants(determinants):
+    valid = jp.abs(determinants) > EPSILON
+    safe_determinants = jp.where(valid, determinants, 1.0)
+    return jp.where(valid, 1.0 / safe_determinants, 0.0)
 
 
 def compute_hit_mask(depth, u, v):
