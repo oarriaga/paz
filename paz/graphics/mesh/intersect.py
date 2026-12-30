@@ -31,7 +31,7 @@ def intersect_edges(edges_AC, edges_AB, points_A, ray_origins, ray_directions):
     A_to_origins = subtract_components(origins, points_A)
     directions_cross_AC = cross_components(directions, edges_AC)
     origins_cross_AB = cross_components(A_to_origins, edges_AB)
-    f = compute_f(dot_components(edges_AB, directions_cross_AC))
+    f = invert_determinants(dot_components(edges_AB, directions_cross_AC))
     u = f * dot_components(A_to_origins, directions_cross_AC)
     v = f * dot_components(directions, origins_cross_AB)
     depth = f * dot_components(edges_AC, origins_cross_AB)
@@ -64,7 +64,7 @@ def dot_components(vectors_A, vectors_B):
     return (x_A * x_B) + (y_A * y_B) + (z_A * z_B)
 
 
-def compute_f(determinants):
+def invert_determinants(determinants):
     valid = jp.abs(determinants) > EPSILON
     safe_determinants = jp.where(valid, determinants, 1.0)
     return jp.where(valid, 1.0 / safe_determinants, 0.0)
