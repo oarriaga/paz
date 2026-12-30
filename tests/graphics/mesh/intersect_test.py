@@ -1,10 +1,15 @@
 import jax
 import jax.numpy as jp
+import numpy as np
+import pytest
+
+import paz
 
 from paz.graphics.constants import FARAWAY
 from paz.graphics.mesh.builders import build_sphere
 from paz.graphics.mesh.intersect import intersect_canonical_mesh
 from paz.graphics.mesh.intersect import intersect_chunked
+from paz.graphics.mesh.intersect import intersect_edges
 
 
 def make_triangle():
@@ -129,3 +134,34 @@ def test_intersect_chunked_miss_keeps_outputs_and_zero_gradient():
     assert jp.all(u == 0.0) and jp.all(v == 0.0) and jp.all(face_index == 0)
     loss_fn = lambda x: compute_sphere_loss(x, *rays, faces)
     assert jp.all(jax.grad(loss_fn)(vertices) == 0.0)
+
+
+@pytest.fixture
+def x64():
+    previous = jax.config.read("jax_enable_x64")
+    jax.config.update("jax_enable_x64", True)
+    yield
+    jax.config.update("jax_enable_x64", previous)
+
+
+def intersect_stacked(edges_AC, edges_AB, points_A, origins, directions):
+    directions_cross_AC = jp.cross(directions, edges_AC)
+    f = 1.0 / paz.algebra.dot(edges_AB, directions_cross_AC)
+    A_to_origins = origins - points_A
+    origins_cross_AB = jp.cross(A_to_origins, edges_AB)
+    u = f * paz.algebra.dot(A_to_origins, directions_cross_AC)
+    v = f * paz.algebra.dot(directions, origins_cross_AB)
+    depth = f * paz.algebra.dot(edges_AC, origins_cross_AB)
+    return depth, u, v
+
+
+def test_intersect_edges_matches_stacked_formula(x64):
+    random = np.random.default_rng(0)
+    edges_AC, edges_AB, points_A = jp.array(random.normal(size=(3, 5, 1, 3)))
+    origins, directions = jp.array(random.normal(size=(2, 7, 3)))
+    args = edges_AC, edges_AB, points_A, origins, directions
+    values = intersect_edges(*args)
+    expected = intersect_stacked(*args)
+    for value, expected_value in zip(values, expected):
+        assert value.shape == (5, 7)
+        assert jp.allclose(value, expected_value, rtol=1e-12, atol=1e-12)
