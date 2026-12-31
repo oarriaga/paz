@@ -2,6 +2,7 @@ import jax.numpy as jp
 import paz
 
 from paz.backend.mesh import build_laplacian, compute_volume
+from paz.backend.mesh import compute_face_areas, compute_vertex_areas
 
 
 def legacy_build_laplacian(vertices, faces):
@@ -79,3 +80,37 @@ def test_compute_volume_keeps_sphere_volume_after_face_flip():
     volume = compute_volume(vertices, faces)
     reversed_volume = compute_volume(vertices, reversed_faces)
     assert jp.allclose(volume, reversed_volume)
+
+
+def build_unit_square():
+    rows = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]]
+    return jp.array(rows), jp.array([[0, 1, 2], [0, 2, 3]])
+
+
+def test_compute_face_areas_of_a_right_triangle():
+    vertices = jp.array([[0.0, 0.0, 0.0], [3.0, 0.0, 0.0], [0.0, 4.0, 0.0]])
+    areas = compute_face_areas(vertices, jp.array([[0, 1, 2]]))
+    assert jp.allclose(areas, jp.array([6.0]))
+
+
+def test_compute_face_areas_ignores_face_winding():
+    vertices, faces = build_unit_square()
+    areas = compute_face_areas(vertices, faces)
+    assert jp.allclose(areas, compute_face_areas(vertices, faces[:, ::-1]))
+
+
+def test_compute_vertex_areas_shares_each_face_among_its_corners():
+    # vertices 0 and 2 lie on both faces of area 1 / 2, vertices 1 and 3
+    # on one
+    vertices, faces = build_unit_square()
+    areas = compute_vertex_areas(vertices, faces)
+    expected = jp.array([1.0 / 3.0, 1.0 / 6.0, 1.0 / 3.0, 1.0 / 6.0])
+    assert jp.allclose(areas, expected)
+
+
+def test_compute_vertex_areas_add_up_to_the_sphere_area():
+    vertices, faces, _ = paz.graphics.mesh.build_sphere(1.0, 3)
+    vertex_area = jp.sum(compute_vertex_areas(vertices, faces))
+    face_area = jp.sum(compute_face_areas(vertices, faces))
+    assert jp.allclose(vertex_area, face_area, rtol=1e-5)
+    assert jp.allclose(vertex_area, 4.0 * jp.pi, rtol=2e-2)

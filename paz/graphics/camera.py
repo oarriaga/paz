@@ -39,6 +39,46 @@ def build_pixel_rays(intrinsics, pixels, world_to_camera):
     return origins, paz.algebra.normalize(directions)
 
 
+def build_depth_rays(size, intrinsics):
+    """Directions that turn a depth reading into a 3D point.
+
+    For every pixel this returns `depth_direction`, such that
+
+        point = depth * depth_direction
+
+    where `depth` is what a depth sensor reads at the pixel: how far
+    `point` is along the optical axis (-z).
+
+    `build_rays` returns `unit_direction` instead, of length 1, which
+    needs `distance`, how far `point` is along the ray:
+
+        point = distance * unit_direction
+
+    Seen from above, for the point (0.5, 0, -1):
+
+        camera -------- depth = 1 --------+---> optical axis (-z)
+               ` .                        |
+                    ` .                   | 0.5 to the right (x)
+           distance = 1.118  ` .          |
+                                  ` .   point
+
+        unit_direction  = (0.447, 0, -0.894)    length 1
+        depth_direction = (0.5,   0, -1)        z = -1
+        depth_direction = unit_direction / -unit_direction.z
+
+    # Arguments
+        size: `(H, W)` of the image.
+        intrinsics: 3x3 camera matrix, as in `build_rays`.
+
+    # Returns
+        Array `(H, W, 3)` with the `depth_direction` of every pixel.
+    """
+    _, unit_directions = build_rays(size, intrinsics)
+    forward = jp.expand_dims(-unit_directions[:, 2], axis=1)
+    depth_directions = unit_directions / forward
+    return depth_directions.reshape(*size[:2], 3)
+
+
 def from_opencv(points3D):
     """Convert OpenCV camera points to the `paz.graphics` camera frame.
 

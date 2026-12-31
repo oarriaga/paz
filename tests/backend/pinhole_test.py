@@ -55,3 +55,21 @@ def test_compute_OBB_encloses_rotated_rectangle():
     assert jp.all((box_points > low) & (box_points < high))
     extents = jp.sort(jp.ptp(box_corners, axis=0))
     assert jp.allclose(extents, jp.array([0.0, 1.0, 4.0]), atol=1e-4)
+
+
+def test_crop_intrinsics_projects_to_pixels_from_the_crop_corner():
+    rows = [[611.1, 0.0, 315.5], [0.0, 610.0, 237.7], [0.0, 0.0, 1.0]]
+    intrinsics = jp.array(rows)
+    cropped = paz.pinhole.crop_intrinsics(intrinsics, top=140, left=220)
+    point3D = jp.array([0.1, -0.05, 1.2])
+    pixel = (intrinsics @ point3D)[:2] / point3D[2]
+    crop_pixel = (cropped @ point3D)[:2] / point3D[2]
+    assert jp.allclose(crop_pixel, pixel - jp.array([220.0, 140.0]), atol=1e-4)
+
+
+def test_crop_intrinsics_moves_only_the_optical_center():
+    rows = [[611.1, 0.0, 315.5], [0.0, 610.0, 237.7], [0.0, 0.0, 1.0]]
+    intrinsics = jp.array(rows)
+    cropped = paz.pinhole.crop_intrinsics(intrinsics, top=140, left=220)
+    expected = intrinsics.at[0, 2].set(95.5).at[1, 2].set(97.7)
+    assert jp.allclose(cropped, expected, atol=1e-4)

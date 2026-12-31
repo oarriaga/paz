@@ -51,6 +51,30 @@ def erode(mask, num_pixels):
     return minimum > 0.5
 
 
+def compute_border(mask, num_pixels):
+    """Pixels that have both mask and background within `num_pixels`.
+
+    `grown` is `mask` widened by `num_pixels`, `shrunk` is `mask` eroded
+    by `num_pixels`, and the border is what lies between them. One row
+    of an image, with `num_pixels = 1`:
+
+        mask     . . # # # # . .
+        grown    . # # # # # # .
+        shrunk   . . . # # . . .
+        border   . # # . . # # .    border = grown and not shrunk
+
+    # Arguments
+        mask: Boolean array `(H, W)`.
+        num_pixels: Integer, half the width of the border.
+
+    # Returns
+        Boolean array `(H, W)`.
+    """
+    shrunk = erode(mask, num_pixels)
+    grown = jp.logical_not(erode(jp.logical_not(mask), num_pixels))
+    return grown & jp.logical_not(shrunk)
+
+
 def compute_IOU(mask_A, mask_B):
     """Intersection over union of two boolean masks."""
     mask_A, mask_B = mask_A.astype(bool), mask_B.astype(bool)

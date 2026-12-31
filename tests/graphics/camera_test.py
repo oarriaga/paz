@@ -111,3 +111,18 @@ def test_to_opencv_inverts_from_opencv():
     expected = jp.array([[0.1, 0.2, -0.3], [7.0, 0.0, 1.5]])
     assert jp.array_equal(camera.to_opencv(points), expected)
     assert jp.array_equal(camera.to_opencv(camera.from_opencv(points)), points)
+
+
+def test_build_depth_rays_reach_depth_one():
+    directions = camera.build_depth_rays((4, 6), build_calibrated_intrinsics())
+    assert directions.shape == (4, 6, 3)
+    assert jp.allclose(directions[..., 2], -1.0, atol=1e-6)
+
+
+def test_build_depth_rays_times_depth_give_the_pointcloud():
+    intrinsics = build_calibrated_intrinsics()
+    depth = jp.linspace(0.5, 2.0, 24).reshape(4, 6)
+    directions = camera.build_depth_rays((4, 6), intrinsics)
+    points = jp.expand_dims(depth, axis=2) * directions
+    expected = camera.from_opencv(paz.pointcloud.from_depth(depth, intrinsics))
+    assert jp.allclose(points.reshape(-1, 3), expected, atol=1e-5)
