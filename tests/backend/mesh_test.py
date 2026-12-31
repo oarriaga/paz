@@ -1,3 +1,4 @@
+import jax
 import jax.numpy as jp
 import paz
 
@@ -114,3 +115,13 @@ def test_compute_vertex_areas_add_up_to_the_sphere_area():
     face_area = jp.sum(compute_face_areas(vertices, faces))
     assert jp.allclose(vertex_area, face_area, rtol=1e-5)
     assert jp.allclose(vertex_area, 4.0 * jp.pi, rtol=2e-2)
+
+
+def test_compute_vertex_areas_has_a_gradient_at_a_face_of_no_area():
+    vertices = jp.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]])
+    faces = jp.array([[0, 1, 2]])
+
+    def compute_area(vertices):
+        return jp.sum(compute_vertex_areas(vertices, faces))
+
+    assert jp.all(jp.isfinite(jax.grad(compute_area)(vertices)))

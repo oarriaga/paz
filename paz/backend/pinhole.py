@@ -174,7 +174,8 @@ def crop_intrinsics(camera_intrinsics, top, left):
     # Returns
         3x3 camera matrix of the crop.
     """
-    return camera_intrinsics.at[:2, 2].add(-jp.array([left, top]))
+    shift = jp.array([[0.0, 0.0, left], [0.0, 0.0, top], [0.0, 0.0, 0.0]])
+    return camera_intrinsics - shift
 
 
 def build_cube_corners(min_extents, max_extents):

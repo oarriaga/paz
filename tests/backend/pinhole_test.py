@@ -73,3 +73,9 @@ def test_crop_intrinsics_moves_only_the_optical_center():
     cropped = paz.pinhole.crop_intrinsics(intrinsics, top=140, left=220)
     expected = intrinsics.at[0, 2].set(95.5).at[1, 2].set(97.7)
     assert jp.allclose(cropped, expected, atol=1e-4)
+
+
+def test_crop_intrinsics_accepts_a_numpy_matrix():
+    rows = [[611.1, 0.0, 315.5], [0.0, 610.0, 237.7], [0.0, 0.0, 1.0]]
+    cropped = paz.pinhole.crop_intrinsics(np.array(rows), top=140, left=220)
+    assert jp.allclose(cropped[:2, 2], jp.array([95.5, 97.7]), atol=1e-4)

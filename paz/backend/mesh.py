@@ -1,5 +1,7 @@
 import jax.numpy as jp
 
+from paz.backend import algebra
+
 
 def build_laplacian(vertices, faces):
     """Build the dense mesh Laplacian L = D - A.
@@ -80,7 +82,7 @@ def compute_face_areas(vertices, faces):
     corners = [vertices[faces[:, corner]] for corner in range(3)]
     points_A, points_B, points_C = corners
     crosses = jp.cross(points_B - points_A, points_C - points_A)
-    return jp.linalg.norm(crosses, axis=1) / 2.0
+    return algebra.safe_norm(crosses, axis=1) / 2.0
 
 
 def compute_vertex_areas(vertices, faces):
