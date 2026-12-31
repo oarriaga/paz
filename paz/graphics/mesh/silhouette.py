@@ -812,16 +812,23 @@ def compute_line_distance(start, end, pixels):
     # Returns
     - JAX array with shape `(F, P)`, squared segment distance.
     """
-    start = start[:, None, :]
-    end = end[:, None, :]
-    edge = end - start
-    delta = pixels[None, :, :] - start
-    length = jp.sum(edge * edge, axis=-1)
-    scale = jp.sum(delta * edge, axis=-1) / jp.maximum(length, EPSILON)
-    scale = jp.clip(scale, 0.0, 1.0)
-    closest = start + scale[..., None] * edge
-    distance = closest - pixels[None, :, :]
-    return jp.sum(distance * distance, axis=-1)
+
+    def compute_offsets(axis):
+        # x and y stay separate arrays. Stacked, the offsets are arrays
+        # of faces x pixels x 2 that the next sum removes, and the
+        # compiler does not reliably skip building them.
+        segment_start = jp.expand_dims(start[:, axis], axis=1)
+        edge = jp.expand_dims(end[:, axis], axis=1) - segment_start
+        return edge, pixels[:, axis] - segment_start
+
+    edge_x, delta_x = compute_offsets(0)
+    edge_y, delta_y = compute_offsets(1)
+    length = (edge_x * edge_x) + (edge_y * edge_y)
+    along_edge = (delta_x * edge_x) + (delta_y * edge_y)
+    scale = jp.clip(along_edge / jp.maximum(length, EPSILON), 0.0, 1.0)
+    gap_x = delta_x - (scale * edge_x)
+    gap_y = delta_y - (scale * edge_y)
+    return (gap_x * gap_x) + (gap_y * gap_y)
 
 
 def edge_function(point, start, end):
