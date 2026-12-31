@@ -149,6 +149,35 @@ def scale_intrinsics(camera_intrinsics, scale):
     return scaled_intrinsics
 
 
+def crop_intrinsics(camera_intrinsics, top, left):
+    """Intrinsics of the image cropped at row `top` and column `left`.
+
+    The crop is the same camera with the same rays. Only its pixels are
+    counted from the crop's corner, so the optical center
+    `(c_x, c_y) = camera_intrinsics[:2, 2]` moves and nothing else does:
+
+        +--------------------+
+        |    left            |      crop_pixel = pixel - (left, top)
+        |     v              |
+        | top >+------+      |      c_x becomes c_x - left
+        |      | crop |      |      c_y becomes c_y - top
+        |      +------+      |
+        +--------------------+
+
+    To also resize the crop, apply `scale_intrinsics` to the result.
+
+    # Arguments
+        camera_intrinsics: 3x3 camera matrix.
+        top: Row of the image where the crop starts.
+        left: Column of the image where the crop starts.
+
+    # Returns
+        3x3 camera matrix of the crop.
+    """
+    shift = jp.array([[0.0, 0.0, left], [0.0, 0.0, top], [0.0, 0.0, 0.0]])
+    return camera_intrinsics - shift
+
+
 def build_cube_corners(min_extents, max_extents):
     x_min, y_min, z_min = min_extents
     x_max, y_max, z_max = max_extents

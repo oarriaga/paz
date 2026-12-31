@@ -125,3 +125,23 @@ def test_compute_IOU_accepts_float_masks():
     mask_A = jp.array([[1.0, 1.0, 0.0]])
     mask_B = jp.array([[0.0, 1.0, 1.0]])
     assert jp.isclose(paz.mask.compute_IOU(mask_A, mask_B), 1.0 / 3.0)
+
+
+def test_compute_border_of_a_row_is_one_pixel_on_each_side():
+    mask = jp.zeros((1, 8), bool).at[0, 2:6].set(True)
+    border = paz.mask.compute_border(mask, 1)
+    expected = jp.array([[False, True, True, False, False, True, True, False]])
+    assert jp.array_equal(border, expected)
+
+
+def test_compute_border_of_a_square_is_a_ring():
+    # grown to 6 x 6 and shrunk to 2 x 2: 36 - 4 pixels
+    mask = jp.zeros((8, 8), bool).at[2:6, 2:6].set(True)
+    border = paz.mask.compute_border(mask, 1)
+    assert int(jp.sum(border)) == 32
+    assert not bool(jp.any(border[3:5, 3:5]))
+
+
+def test_compute_border_of_zero_pixels_is_empty():
+    mask = jp.zeros((5, 5), bool).at[1:4, 1:4].set(True)
+    assert not bool(jp.any(paz.mask.compute_border(mask, 0)))

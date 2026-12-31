@@ -1,5 +1,7 @@
 import jax.numpy as jp
 
+from paz.backend import algebra
+
 
 def build_laplacian(vertices, faces):
     """Build the dense mesh Laplacian L = D - A.
@@ -58,3 +60,53 @@ def compute_volume(vertices, faces):
     signed_terms = jp.sum(point_a * cross_products, axis=1)
     signed_volume = signed_terms.sum() / 6.0
     return jp.abs(signed_volume)
+
+
+def compute_face_areas(vertices, faces):
+    """Area of every triangle.
+
+    A face lists its three corners; with their positions A, B and C:
+
+        C
+        |`.
+        |  `.          area = |(B - A) x (C - A)| / 2
+        A----B
+
+    # Arguments
+        vertices: Array `(num_vertices, 3)`.
+        faces: Integer array `(num_faces, 3)` of vertex indices.
+
+    # Returns
+        Array `(num_faces,)` of areas.
+    """
+    corners = [vertices[faces[:, corner]] for corner in range(3)]
+    points_A, points_B, points_C = corners
+    crosses = jp.cross(points_B - points_A, points_C - points_A)
+    return algebra.safe_norm(crosses, axis=1) / 2.0
+
+
+def compute_vertex_areas(vertices, faces):
+    """Surface area that belongs to every vertex.
+
+    Each face gives a third of its area to each of its three corners, so
+    the vertex areas add up to the area of the mesh. A vertex can have
+    any number of faces around it. For the vertex x with faces f1, f2, f3:
+
+           o-------o
+          / `. f2 / `.
+         / f1 `. / f3 `.       vertex_area(x) =
+        o-------x-------o          (area(f1) + area(f2) + area(f3)) / 3
+
+    # Arguments
+        vertices: Array `(num_vertices, 3)`.
+        faces: Integer array `(num_faces, 3)` of vertex indices.
+
+    # Returns
+        Array `(num_vertices,)` of areas.
+    """
+    thirds = compute_face_areas(vertices, faces) / 3.0
+    areas = jp.zeros(len(vertices))
+    for corner in range(3):
+        # a vertex receives one third for each time a face lists it
+        areas = areas.at[faces[:, corner]].add(thirds)
+    return areas

@@ -10,6 +10,7 @@ from paz.graphics.mesh.silhouette import Projection
 from paz.graphics.mesh.silhouette import blend_fragments
 from paz.graphics.mesh.silhouette import build_empty_fragments
 from paz.graphics.mesh.silhouette import compute_face_fragments
+from paz.graphics.mesh.silhouette import compute_line_distance
 from paz.graphics.mesh.silhouette import count_binned_faces
 from paz.graphics.mesh.silhouette import fragment_chunk_or_empty_step
 from paz.graphics.mesh.silhouette import merge_fragments
@@ -209,3 +210,40 @@ def test_tile_render_binned_vertex_gradient_matches_snapshot():
     gradient = jax.grad(soft_square_loss)(vertices, target)
     path = snapshot_path("silhouette_soft_mask_gradient.npy")
     paz.assert_snapshot(gradient, path, atol=1e-6)
+
+
+def compute_stacked_line_distance(start, end, pixels):
+    # the same distance with x and y stacked in one array
+    start, end = start[:, None, :], end[:, None, :]
+    edge = end - start
+    delta = pixels[None, :, :] - start
+    length = jp.sum(edge * edge, axis=-1)
+    scale = jp.clip(jp.sum(delta * edge, axis=-1) / length, 0.0, 1.0)
+    distance = (start + scale[..., None] * edge) - pixels[None, :, :]
+    return jp.sum(distance * distance, axis=-1)
+
+
+def test_compute_line_distance_beside_and_past_a_segment():
+    # beside the middle, past the end and before the start
+    start, end = jp.array([[0.0, 0.0]]), jp.array([[2.0, 0.0]])
+    pixels = jp.array([[1.0, 1.0], [3.0, 0.0], [-1.0, 1.0]])
+    distances = compute_line_distance(start, end, pixels)
+    assert jp.allclose(distances, jp.array([[1.0, 1.0, 2.0]]))
+
+
+def test_compute_line_distance_to_a_segment_of_no_length():
+    start = jp.array([[0.5, 0.5]])
+    pixels = jp.array([[0.5, 2.5], [3.5, 4.5]])
+    distances = compute_line_distance(start, start, pixels)
+    assert jp.allclose(distances, jp.array([[4.0, 25.0]]))
+
+
+def test_compute_line_distance_matches_stacked_arrays():
+    keys = jax.random.split(jax.random.PRNGKey(0), 3)
+    start = jax.random.uniform(keys[0], (7, 2))
+    end = jax.random.uniform(keys[1], (7, 2))
+    pixels = jax.random.uniform(keys[2], (11, 2))
+    distances = compute_line_distance(start, end, pixels)
+    expected = compute_stacked_line_distance(start, end, pixels)
+    assert distances.shape == (7, 11)
+    assert jp.allclose(distances, expected, atol=1e-6)
