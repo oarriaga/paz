@@ -125,3 +125,32 @@ def test_compute_vertex_areas_has_a_gradient_at_a_face_of_no_area():
         return jp.sum(compute_vertex_areas(vertices, faces))
 
     assert jp.all(jp.isfinite(jax.grad(compute_area)(vertices)))
+
+
+def test_compute_face_areas_of_a_small_right_triangle():
+    # legs of 30 and 40 micrometers
+    vertices = jp.array([[0.0, 0.0, 0.0], [3e-5, 0.0, 0.0], [0.0, 4e-5, 0.0]])
+    areas = compute_face_areas(vertices, jp.array([[0, 1, 2]]))
+    assert jp.allclose(areas, jp.array([6e-10]), rtol=1e-5, atol=0.0)
+
+
+def test_compute_vertex_areas_add_up_to_the_area_of_a_small_sphere():
+    radius = 1e-4
+    vertices, faces, _ = paz.graphics.mesh.build_sphere(radius, 3)
+    area = jp.sum(compute_vertex_areas(vertices, faces))
+    assert jp.allclose(area, 4.0 * jp.pi * (radius**2), rtol=2e-2, atol=0.0)
+
+
+def test_compute_face_areas_does_not_underflow():
+    # the squared cross product, 1.44e-42, is below float32's smallest
+    # normal number
+    vertices = jp.array([[0.0, 0.0, 0.0], [3e-11, 0.0, 0.0], [0.0, 4e-11, 0.0]])
+    faces = jp.array([[0, 1, 2]])
+
+    def compute_area(vertices):
+        return jp.sum(compute_face_areas(vertices, faces))
+
+    assert jp.allclose(compute_area(vertices), 6e-22, rtol=1e-5, atol=0.0)
+    gradient = jax.grad(compute_area)(vertices)
+    expected = jp.array([[-2e-11, -1.5e-11, 0.0], [2e-11, 0.0, 0.0]])
+    assert jp.allclose(gradient[:2], expected, rtol=1e-5, atol=0.0)

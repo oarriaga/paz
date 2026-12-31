@@ -1,6 +1,5 @@
+import jax
 import jax.numpy as jp
-
-from paz.backend import algebra
 
 
 def build_laplacian(vertices, faces):
@@ -82,7 +81,16 @@ def compute_face_areas(vertices, faces):
     corners = [vertices[faces[:, corner]] for corner in range(3)]
     points_A, points_B, points_C = corners
     crosses = jp.cross(points_B - points_A, points_C - points_A)
-    return algebra.safe_norm(crosses, axis=1) / 2.0
+    # norm = scale * norm(cross / scale) for any scale > 0. With the
+    # largest component as the scale, squaring a small cross product
+    # does not underflow. The scale is held constant in the gradient,
+    # which the identity allows, so that it is never squared either
+    scales = jax.lax.stop_gradient(jp.max(jp.abs(crosses), axis=1))
+    safe_scales = jp.where(scales > 0.0, scales, 1.0)
+    scaled = crosses / jp.expand_dims(safe_scales, axis=1)
+    squared_norms = jp.sum(scaled * scaled, axis=1)
+    norms = jp.sqrt(jp.where(squared_norms > 0.0, squared_norms, 1.0))
+    return scales * norms / 2.0
 
 
 def compute_vertex_areas(vertices, faces):
